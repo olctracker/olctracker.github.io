@@ -62,7 +62,7 @@ PAGES.shortcut = async (main) => {
               ${code("snapKey2", key)}</li>
             <li>Tap <b>Add new field</b> → <b>Text</b>. Key: <b>text</b>. For the value, tap the box, then pick <b>Extracted Text</b> from the bar above the keyboard.</li>
           </ul></li>
-        <li>Search <b>If</b> and tap it. Set it to: If <b>Contents of URL</b> <b>contains</b> <b>✅</b> (type the ✅ from the emoji keyboard).</li>
+        <li>Search <b>If</b> and tap it. Set it to: If <b>Contents of URL</b> <b>contains</b> <b>✅</b> (type the ✅ from the emoji keyboard). If <b>contains</b> isn't offered, tap <b>Contents of URL</b> in the If and change <b>Type</b> to <b>Text</b>.</li>
         <li>Search <b>Show Notification</b> and tap it. Drag it so it sits <b>between Otherwise and End If</b>. Delete its text, then pick <b>Contents of URL</b> from the bar above the keyboard.</li>
         <li>Optional: search <b>Vibrate Device</b> and drag it <b>between If and Otherwise</b>, so you feel a buzz when a save works.</li>
         <li>Tap <b>Done</b>.</li>
