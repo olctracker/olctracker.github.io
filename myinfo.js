@@ -207,10 +207,11 @@ function pasteDialog(d) {
 const BOTNET_SLOTS = [2, 4, 8, 16, 28, 44, 64];
 function buildText(d) {
   const v = (x) => (x == null ? "—" : x);
-  const lines = [];
+  // First line must not look like "word:" (e.g. "Class:"), or iPhone treats the whole
+  // copy as a web link and pastes it %20-encoded. "Player level:" has a space, so it's safe.
+  const lines = [`Player level: ${v(d?.player_level)}`];
   if (d?.device_class) lines.push(`Class: ${clsName(d.device_class)}${d.network_class && d.network_class !== d.device_class ? ` (network ${clsName(d.network_class)})` : ""} · R${d.reboots ?? 0}`);
   else lines.push(`Reboots: R${d?.reboots ?? 0}`);
-  lines.push(`Player level: ${v(d?.player_level)}`);
   lines.push(`Device: ${v(d?.device_level)}`);
   lines.push(`Network: ${v(d?.network_level)}`);
   const b = d?.botnet_level;
