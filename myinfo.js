@@ -55,6 +55,11 @@ const bypassLimit = (d) => (d?.bypasser ?? 0) + (d?.device_class === "apex" ? AP
 function classPill(d) {
   const { esc } = O();
   if (!d?.device_class) return `<span class="cls-pill">No class · R${d?.reboots ?? 0}</span>`;
+  if ((d.reboots ?? 0) >= SPLIT_FROM) {
+    const n = d.network_class || d.device_class;
+    return `<span class="cls-pill cls-${esc(d.device_class)}">Device ${esc(clsName(d.device_class))} · R${d.reboots}</span>
+      <span class="cls-pill cls-${esc(n)}">Network ${esc(clsName(n))}</span>`;
+  }
   const net = d.network_class && d.network_class !== d.device_class
     ? ` <span class="cls-pill sm cls-${esc(d.network_class)}">net ${esc(clsName(d.network_class))}</span>` : "";
   return `<span class="cls-pill cls-${esc(d.device_class)}">${esc(clsName(d.device_class))} · R${d.reboots}</span>${net}`;
@@ -210,7 +215,9 @@ function buildText(d) {
   // First line must not look like "word:" (e.g. "Class:"), or iPhone treats the whole
   // copy as a web link and pastes it %20-encoded. "Player level:" has a space, so it's safe.
   const lines = [`Player level: ${v(d?.player_level)}`];
-  if (d?.device_class) lines.push(`Class: ${clsName(d.device_class)}${d.network_class && d.network_class !== d.device_class ? ` (network ${clsName(d.network_class)})` : ""} · R${d.reboots ?? 0}`);
+  if (d?.device_class && (d.reboots ?? 0) >= SPLIT_FROM)
+    lines.push(`Reboots: R${d.reboots}`, `Device class: ${clsName(d.device_class)}`, `Network class: ${clsName(d.network_class || d.device_class)}`);
+  else if (d?.device_class) lines.push(`Class: ${clsName(d.device_class)}${d.network_class && d.network_class !== d.device_class ? ` (network ${clsName(d.network_class)})` : ""} · R${d.reboots ?? 0}`);
   else lines.push(`Reboots: R${d?.reboots ?? 0}`);
   lines.push(`Device: ${v(d?.device_level)}`);
   lines.push(`Network: ${v(d?.network_level)}`);
@@ -243,7 +250,8 @@ PAGES.device = async function pageDevice(main) {
           <div class="ip-big mono ${d?.ip ? "" : "muted"}">${d?.ip ? esc(d.ip) : "Tap to add"}</div></button>
         ${d?.ip ? `<button class="icon-btn" data-copy aria-label="Copy IP">${IC.copy}</button>` : ""}
       </div>
-      <div style="margin:8px 0 14px">${classPill(d)}</div>
+      <button class="ip-edit" data-cls style="display:block;width:100%;text-align:left;margin:8px 0 14px">${classPill(d)}
+        <span class="tiny muted">· tap to change${split ? " (device & network)" : ""}</span></button>
       <button class="ip-edit" data-slots style="width:100%;text-align:left;margin:0 0 10px">
         <span class="tiny mono muted">SPAM SLOTS · </span><b class="mono">${d?.spam_slots ?? 64}</b>
         <span class="tiny muted">${d?.spam_slots ? "" : "(normal)"} · tap to change</span></button>
@@ -324,6 +332,32 @@ PAGES.device = async function pageDevice(main) {
     save({ [k]: on }, `${appName(k)}: ${on ? "owned" : "not owned"}`);
   }));
   $("[data-copy]", main) && ($("[data-copy]", main).onclick = () => copy(d.ip));
+  // class picker: from R6 on, device and network are picked separately
+  $("[data-cls]", main).onclick = async () => {
+    const pick = await new Promise((done) => {
+      let dev = d?.device_class || null, net = d?.network_class || d?.device_class || null;
+      O().modal(`<h3>${split ? "Device &amp; network class" : "Class"}</h3>
+        ${split ? `<p class="small muted" style="margin-top:0">From R${SPLIT_FROM} on, your device and network can come from different reboot classes.</p>` : ""}
+        <div class="flabel">${split ? "Device class" : "Class"}</div>${classRow("data-pdev", dev)}
+        ${split ? `<div class="flabel" style="margin-top:10px">Network class</div>${classRow("data-pnet", net)}` : ""}
+        <div class="err"></div>
+        <div class="btns"><button class="btn" data-no>Cancel</button><button class="btn primary" data-yes>Save</button></div>`,
+      (w, close) => {
+        const paint = () => {
+          $$("[data-pdev]", w).forEach((b) => b.classList.toggle("on", b.dataset.pdev === dev));
+          $$("[data-pnet]", w).forEach((b) => b.classList.toggle("on", b.dataset.pnet === net));
+        };
+        $$("[data-pdev]", w).forEach((b) => (b.onclick = () => { dev = b.dataset.pdev; paint(); }));
+        $$("[data-pnet]", w).forEach((b) => (b.onclick = () => { net = b.dataset.pnet; paint(); }));
+        $("[data-no]", w).onclick = () => { close(); done(null); };
+        $("[data-yes]", w).onclick = () => {
+          if (!dev || (split && !net)) { $(".err", w).textContent = "Pick the class" + (split ? "es" : ""); return; }
+          close(); done({ device_class: dev, network_class: split ? net : dev });
+        };
+      });
+    });
+    if (pick) save(pick, split ? `Device ${clsName(pick.device_class)} · Network ${clsName(pick.network_class)}` : `Class: ${clsName(pick.device_class)}`);
+  };
   $("[data-copybuild]", main).onclick = async () => {
     const text = buildText(d);
     try { await navigator.clipboard.writeText(text); toast("Build copied"); return; } catch (e) {}
