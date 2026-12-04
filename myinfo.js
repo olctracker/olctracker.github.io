@@ -203,6 +203,24 @@ function pasteDialog(d) {
   });
 }
 
+/* My build as plain text lines ("Device: 7"), for pasting in chat. Never includes IP or wallet. */
+const BOTNET_SLOTS = [2, 4, 8, 16, 28, 44, 64];
+function buildText(d) {
+  const v = (x) => (x == null ? "—" : x);
+  const lines = [];
+  if (d?.device_class) lines.push(`Class: ${clsName(d.device_class)}${d.network_class && d.network_class !== d.device_class ? ` (network ${clsName(d.network_class)})` : ""} · R${d.reboots ?? 0}`);
+  else lines.push(`Reboots: R${d?.reboots ?? 0}`);
+  lines.push(`Player level: ${v(d?.player_level)}`);
+  lines.push(`Device: ${v(d?.device_level)}`);
+  lines.push(`Network: ${v(d?.network_level)}`);
+  const b = d?.botnet_level;
+  lines.push(`Botnet: ${b == null ? "—" : `${BOTNET_TIERS[b - 1] || b} (${BOTNET_SLOTS[b - 1] ?? "?"})`}`);
+  lines.push(`Keygen: ${v(d?.keygen)}`);
+  for (const p of G().PROGRAMS) lines.push(`${p.name}: ${v(d?.[p.key])}`);
+  for (const o of ONE_TIME) lines.push(`${o.name}: ${d?.[o.key] ? "Yes" : "No"}`);
+  return lines.join("\n");
+}
+
 /* =========================================================
    MY DEVICE
    ========================================================= */
@@ -270,6 +288,13 @@ PAGES.device = async function pageDevice(main) {
         <button class="btn danger block" data-reboot style="margin-top:14px" ${(d?.player_level ?? 0) >= 50 ? "" : "disabled"}>Reboot…</button>
         <div class="hint">${(d?.player_level ?? 0) >= 50 ? `Closes run R${r}, resets your software and starts R${r + 1}.` : "Reboot needs player level 50."}</div>
       </details>
+    </div>
+
+    <div class="card">
+      <div class="card-h">My build as text</div>
+      <pre class="mono small" data-buildtxt style="white-space:pre-wrap;margin:0 0 12px;user-select:text;-webkit-user-select:text">${esc(buildText(d))}</pre>
+      <button class="btn primary block" data-copybuild>${IC.copy} Copy build</button>
+      <div class="hint">For pasting in chat. Your IP and wallet are never included.</div>
     </div>`;
 
   const save = async (changes, msg = "Saved") => {
@@ -298,6 +323,15 @@ PAGES.device = async function pageDevice(main) {
     save({ [k]: on }, `${appName(k)}: ${on ? "owned" : "not owned"}`);
   }));
   $("[data-copy]", main) && ($("[data-copy]", main).onclick = () => copy(d.ip));
+  $("[data-copybuild]", main).onclick = async () => {
+    const text = buildText(d);
+    try { await navigator.clipboard.writeText(text); toast("Build copied"); return; } catch (e) {}
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast("Build copied"); } catch (e) { toast("Couldn't copy", true); }
+    ta.remove();
+  };
   $("[data-ip]", main).onclick = async () => {
     const v = await textAsk("My IP", d?.ip, { placeholder: "123.45.67.89",
       check: (s) => (isFullIp(tidyIp(s)) ? "" : "Enter a full IP like 123.45.67.89") });
