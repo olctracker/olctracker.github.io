@@ -148,8 +148,14 @@ PAGES.process = async function pageProcess(main) {
 /* =========================================================
    shared list page (Process Leads / My Process Leads)
    ========================================================= */
-function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey }) {
+function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey, info }) {
   const { esc, $, $$ } = O();
+  const tags = (ip) => {
+    const t = info && info[ip];
+    if (!t) return "";
+    const n = (v) => (v == null ? "–" : v);
+    return `<span class="lead-tags" style="font-size:11px;color:#8D929C;line-height:1.3;max-width:100%;overflow-wrap:anywhere">PL ${n(t.player_level)} · FW ${n(t.firewall)} · PE ${n(t.password_encryptor)}</span>`;
+  };
   let q = "", shown = 100;
   try { q = sessionStorage.getItem(storeKey) || ""; } catch (e) {}
   main.innerHTML = `
@@ -164,7 +170,7 @@ function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey }) {
     out.innerHTML = list.length ? `
       <div class="card-h">${t ? `${list.length} match${list.length === 1 ? "" : "es"}` : "Newest first"}</div>
       <ul class="list">${list.slice(0, shown).map((l) => `
-        <li><div class="grow">${G().ipText(l.ip)}<div class="tiny muted">${sub(l)}</div></div>
+        <li><div class="grow" style="min-width:0"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px">${G().ipText(l.ip)}${tags(l.ip)}</div><div class="tiny muted">${sub(l)}</div></div>
           <button class="icon-btn" data-copy="${esc(l.ip)}" aria-label="Copy IP">${G().IC.copy}</button>
           <a class="icon-btn" href="#/ip/${encodeURIComponent(l.ip)}" aria-label="Open IP">${G().IC.chev}</a></li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn block" data-more style="margin-top:10px">Show more (${fmt(list.length - shown)} left)</button>` : ""}`
@@ -186,8 +192,15 @@ PAGES.pleads = async function pageProcessLeads(main) {
   const { esc, errMsg } = O();
   const { data, error } = await O().sb.rpc("list_process_leads");
   if (error) { main.innerHTML = missingFn(error) ? needUpdate() : `<div class="card"><div class="card-h">Error</div><p>${esc(errMsg(error))}</p></div>`; return; }
+  // Player level, firewall and password encryptor for any lead already in the database.
+  // A failed lookup just leaves the tags off.
+  const ips = (data || []).map((l) => l.ip), info = {};
+  for (let i = 0; i < ips.length; i += 200) {
+    const { data: rows } = await O().sb.from("targets").select("ip,player_level,firewall,password_encryptor").in("ip", ips.slice(i, i + 200));
+    (rows || []).forEach((r) => { info[r.ip] = r; });
+  }
   leadList(main, {
-    all: data || [], storeKey: "olc-pleads-q",
+    all: data || [], storeKey: "olc-pleads-q", info,
     tileK: "Process leads for you",
     tileS: "IPs from process lists the crew pasted. No game time, so these are kept apart from Log Leads. IPs you've visited are left out.",
     emptyText: "No process leads yet. Paste one in Process List.",
