@@ -180,7 +180,7 @@ async function leadSkipClear() {
 }
 /* Wires the Skip buttons and the Restore button in a leads list. */
 function leadSkipBind(out, main, reload) {
-  const { $$ } = O();
+  const { $, $$ } = O();
   $$("[data-skip]", out).forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     try { await leadSkipAdd(b.dataset.skip); await reload(); }
@@ -263,4 +263,10 @@ PAGES.myleads = async function pageMyProcessLeads(main) {
     sub: (l) => `pasted ${ago(l.last_found)}${Number(l.others) ? ` · also found by ${plural(Number(l.others), "crewmate", "crewmates")}` : ""}`
   });
 };
+
+// process.js is wrapped in its own closure, so share the lead helpers with leads.js explicitly.
+window.leadTargetInfo = leadTargetInfo;
+window.leadTags = leadTags;
+window.leadSkipCount = leadSkipCount;
+window.leadSkipBind = leadSkipBind;
 })();
