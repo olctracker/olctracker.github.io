@@ -34,6 +34,7 @@ PAGES.leads = async function pageLeads(main) {
   const { data, error } = await sb.rpc("list_leads");
   if (error) { main.innerHTML = missingFn(error) ? needUpdate() : `<div class="card"><div class="card-h">Error</div><p>${esc(errMsg(error))}</p></div>`; return; }
   const all = data || [];
+  const info = await leadTargetInfo(all.map((l) => l.ip));
   let q = "", shown = 100;
   try { q = sessionStorage.getItem("olc-leads-q") || ""; } catch (e) {}
 
@@ -52,8 +53,8 @@ PAGES.leads = async function pageLeads(main) {
     out.innerHTML = list.length ? `
       <div class="card-h">${t ? `${list.length} match${list.length === 1 ? "" : "es"}` : "Newest first"}<span class="r">seen · last</span></div>
       <ul class="list">${list.slice(0, shown).map((l) => `
-        <li><div class="grow">${G().ipText(l.ip)}
-            ${l.wallet ? `<div class="tiny muted mono">${esc(l.wallet)}</div>` : ""}
+        <li><div class="grow" style="min-width:0"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px">${G().ipText(l.ip)}${leadTags(info, l.ip)}</div>
+            ${l.wallet ?`<div class="tiny muted mono">${esc(l.wallet)}</div>` : ""}
             <div class="tiny muted">seen ${fmt(l.times_seen)}× · last ${ago(l.last_seen)}</div></div>
           <button class="icon-btn" data-copy="${esc(l.ip)}" aria-label="Copy IP">${G().IC.copy}</button>
           <a class="icon-btn" href="#/ip/${encodeURIComponent(l.ip)}" aria-label="Open IP">${G().IC.chev}</a></li>`).join("")}</ul>
