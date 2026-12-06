@@ -554,6 +554,13 @@ PAGES.leveling = async function pageLeveling(main) {
   saveSoonDone(done, soonAll).catch(() => {});      // keeps Companion's copy of the list up to date
   const soon = soonAll.filter((x) => !done.has(x.ip));
   const hidden = soonAll.length - soon.length;
+  // Checked IPs you no longer need to keep bypassed in the game: every app of yours has
+  // reached that IP's level (apps it has no level for are ignored). Lowest firewall first.
+  const byIp = new Map(targets.map((t) => [t.ip, t]));
+  const finished = [...done].map((ip) => byIp.get(ip))
+    .filter((t) => t && G().PROGRAMS.every((p) => t[p.key] == null || (d[p.key] != null && d[p.key] >= t[p.key])))
+    .sort((a, b) => a.firewall - b.firewall || a.ip.localeCompare(b.ip));
+  const finOpen = (() => { try { return sessionStorage.getItem("olc-fin-fold") === "1"; } catch (e) { return false; } })();
   const skipNote = (s) => s.length ? `<div class="skip">skips ${s.length} level${s.length === 1 ? "" : "s"} (${s.join(", ")})</div>` : "";
 
   main.innerHTML = `
@@ -599,6 +606,19 @@ PAGES.leveling = async function pageLeveling(main) {
           <button class="btn sm" data-soondone="${esc(x.ip)}" aria-label="Already bypassed">${IC.check}</button></div>`).join("")}`
         : `<div class="empty">${hidden ? "All of them are checked off as bypassed." : "Nothing to plan yet."}</div>`}
       <div class="hint">Every IP the guide would pick for the next 3 levels of each app (up to Keygen ${d.keygen}), lowest firewall first. Bypass them ahead of time, then tap ✓ so they stop showing here.${hidden ? ` ${hidden} checked off.` : ""} Check marks stay until you reset them.</div>
+    </div>
+    <div class="card">
+      <details class="fold" data-finfold ${finOpen ? "open" : ""}><summary>Can be removed from your kept bypasses (${finished.length})</summary>
+        <div style="margin-top:10px">
+        ${finished.length ? finished.map((t) => `<div class="row soon-row">
+          <div class="fw-pill mono"><small>FW</small>${t.firewall}</div>
+          <a class="grow mono ip-row" href="#/ip/${encodeURIComponent(t.ip)}">${esc(t.ip)}</a>
+          <button class="icon-btn" data-copy="${esc(t.ip)}" aria-label="Copy IP">${IC.copy}</button>
+          <button class="btn sm" data-finuncheck="${esc(t.ip)}">Uncheck</button></div>`).join("")
+          : `<div class="empty">Nothing yet. An IP shows up here once all your apps have passed its levels.</div>`}
+        <div class="hint">These are checked IPs where every one of your apps is already at or above that IP's levels, so you don't need to keep them bypassed in the game anymore. Remove the bypass in the game, then tap Uncheck to take it off this list.</div>
+        </div>
+      </details>
     </div>`;
 
   $$("[data-copy]", main).forEach((b) => (b.onclick = () => copy(b.dataset.copy)));
@@ -608,6 +628,13 @@ PAGES.leveling = async function pageLeveling(main) {
     try { await navigator.clipboard.writeText(text); toast(`Copied ${soon.length} IP${soon.length === 1 ? "" : "s"}`); }
     catch (e) { copy(text); }
   };
+  const finFold = $("[data-finfold]", main);
+  if (finFold) finFold.addEventListener("toggle", (e) => { try { sessionStorage.setItem("olc-fin-fold", e.target.open ? "1" : "0"); } catch (x) {} });
+  $$("[data-finuncheck]", main).forEach((b) => (b.onclick = async () => {
+    const set = soonDone(); set.delete(b.dataset.finuncheck);
+    if (!(await saveSoonDone(set))) return toast("Couldn't uncheck it", true);
+    toast(`${b.dataset.finuncheck} unchecked`); render();
+  }));
   $$("[data-soondone]", main).forEach((b) => (b.onclick = async () => {
     const set = soonDone(); set.add(b.dataset.soondone);
     if (!(await saveSoonDone(set))) return toast("Couldn't save the check mark", true);
