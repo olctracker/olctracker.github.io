@@ -165,7 +165,36 @@ function leadTags(info, ip) {
   return `<span class="lead-tags" style="font-size:11px;color:#8D929C;line-height:1.3;max-width:100%;overflow-wrap:anywhere">PL ${n(t.player_level)} · FW ${n(t.firewall)} · PE ${n(t.password_encryptor)}</span>`;
 }
 
-function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey, info }) {
+/* Skip: hides one IP from this member's leads lists only (lead_skips table, checked in lead_hidden). */
+async function leadSkipCount() {
+  const { count } = await O().sb.from("lead_skips").select("ip", { count: "exact", head: true });
+  return count || 0;
+}
+async function leadSkipAdd(ip) {
+  const { error } = await O().sb.from("lead_skips").insert({ ip });
+  if (error) throw error;
+}
+async function leadSkipClear() {
+  const { error } = await O().sb.from("lead_skips").delete().not("ip", "is", null);
+  if (error) throw error;
+}
+/* Wires the Skip buttons and the Restore button in a leads list. */
+function leadSkipBind(out, main, reload) {
+  const { $$ } = O();
+  $$("[data-skip]", out).forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try { await leadSkipAdd(b.dataset.skip); await reload(); }
+    catch (e) { b.disabled = false; alert("Could not skip that IP. Try again."); }
+  }));
+  const restore = $("[data-restore]", main);
+  if (restore) restore.onclick = async () => {
+    restore.disabled = true;
+    try { await leadSkipClear(); await reload(); }
+    catch (e) { restore.disabled = false; alert("Could not restore skipped IPs. Try again."); }
+  };
+}
+
+function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey, info, skipped, reload }) {
   const { esc, $, $$ } = O();
   let q = "", shown = 100;
   try { q = sessionStorage.getItem(storeKey) || ""; } catch (e) {}
@@ -182,6 +211,7 @@ function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey, info }) {
       <div class="card-h">${t ? `${list.length} match${list.length === 1 ? "" : "es"}` : "Newest first"}</div>
       <ul class="list">${list.slice(0, shown).map((l) => `
         <li><div class="grow" style="min-width:0"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px">${G().ipText(l.ip)}${leadTags(info, l.ip)}</div><div class="tiny muted">${sub(l)}</div></div>
+          <button class="chip" data-skip="${esc(l.ip)}" aria-label="Skip this IP on my list">Skip</button>
           <button class="icon-btn" data-copy="${esc(l.ip)}" aria-label="Copy IP">${G().IC.copy}</button>
           <a class="icon-btn" href="#/ip/${encodeURIComponent(l.ip)}" aria-label="Open IP">${G().IC.chev}</a></li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn block" data-more style="margin-top:10px">Show more (${fmt(list.length - shown)} left)</button>` : ""}`
@@ -189,7 +219,11 @@ function leadList(main, { all, tileK, tileS, emptyText, sub, storeKey, info }) {
     $$("[data-copy]", out).forEach((b) => (b.onclick = () => G().copy(b.dataset.copy)));
     const more = $("[data-more]", out);
     if (more) more.onclick = () => { shown += 100; draw(); };
+    leadSkipBind(out, main, reload);
   };
+  if (skipped > 0) {
+    main.insertAdjacentHTML("beforeend", `<button class="btn block" data-restore style="margin-top:10px">Restore ${fmt(skipped)} skipped</button>`);
+  }
   inp.addEventListener("input", () => {
     q = inp.value; shown = 100;
     try { sessionStorage.setItem(storeKey, q); } catch (e) {}
@@ -204,8 +238,9 @@ PAGES.pleads = async function pageProcessLeads(main) {
   const { data, error } = await O().sb.rpc("list_process_leads");
   if (error) { main.innerHTML = missingFn(error) ? needUpdate() : `<div class="card"><div class="card-h">Error</div><p>${esc(errMsg(error))}</p></div>`; return; }
   const info = await leadTargetInfo((data || []).map((l) => l.ip));
+  const skipped = await leadSkipCount();
   leadList(main, {
-    all: data || [], storeKey: "olc-pleads-q", info,
+    all: data || [], storeKey: "olc-pleads-q", info, skipped, reload: () => PAGES.pleads(main),
     tileK: "Process leads for you",
     tileS: "IPs from process lists the crew pasted. No game time, so these are kept apart from Log Leads. IPs you've visited are left out.",
     emptyText: "No process leads yet. Paste one in Process List.",
@@ -219,8 +254,9 @@ PAGES.myleads = async function pageMyProcessLeads(main) {
   const { data, error } = await O().sb.rpc("list_my_process_leads");
   if (error) { main.innerHTML = missingFn(error) ? needUpdate() : `<div class="card"><div class="card-h">Error</div><p>${esc(errMsg(error))}</p></div>`; return; }
   const info = await leadTargetInfo((data || []).map((l) => l.ip));
+  const skipped = await leadSkipCount();
   leadList(main, {
-    all: data || [], storeKey: "olc-myleads-q", info,
+    all: data || [], storeKey: "olc-myleads-q", info, skipped, reload: () => PAGES.myleads(main),
     tileK: "Found by you",
     tileS: "IPs from process lists <b>you</b> pasted. Only you see this list. IPs you've visited are left out.",
     emptyText: "Nothing yet. Paste a process list in Process List.",

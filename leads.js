@@ -35,6 +35,7 @@ PAGES.leads = async function pageLeads(main) {
   if (error) { main.innerHTML = missingFn(error) ? needUpdate() : `<div class="card"><div class="card-h">Error</div><p>${esc(errMsg(error))}</p></div>`; return; }
   const all = data || [];
   const info = await leadTargetInfo(all.map((l) => l.ip));
+  const skipped = await leadSkipCount();
   let q = "", shown = 100;
   try { q = sessionStorage.getItem("olc-leads-q") || ""; } catch (e) {}
 
@@ -56,6 +57,7 @@ PAGES.leads = async function pageLeads(main) {
         <li><div class="grow" style="min-width:0"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px">${G().ipText(l.ip)}${leadTags(info, l.ip)}</div>
             ${l.wallet ?`<div class="tiny muted mono">${esc(l.wallet)}</div>` : ""}
             <div class="tiny muted">seen ${fmt(l.times_seen)}× · last ${ago(l.last_seen)}</div></div>
+          <button class="chip" data-skip="${esc(l.ip)}" aria-label="Skip this IP on my list">Skip</button>
           <button class="icon-btn" data-copy="${esc(l.ip)}" aria-label="Copy IP">${G().IC.copy}</button>
           <a class="icon-btn" href="#/ip/${encodeURIComponent(l.ip)}" aria-label="Open IP">${G().IC.chev}</a></li>`).join("")}</ul>
       ${list.length > shown ? `<button class="btn block" data-more style="margin-top:10px">Show more (${fmt(list.length - shown)} left)</button>` : ""}`
@@ -63,7 +65,11 @@ PAGES.leads = async function pageLeads(main) {
     $$("[data-copy]", out).forEach((b) => (b.onclick = () => G().copy(b.dataset.copy)));
     const more = $("[data-more]", out);
     if (more) more.onclick = () => { shown += 100; draw(); };
+    leadSkipBind(out, main, () => PAGES.leads(main));
   };
+  if (skipped > 0) {
+    main.insertAdjacentHTML("beforeend", `<button class="btn block" data-restore style="margin-top:10px">Restore ${fmt(skipped)} skipped</button>`);
+  }
   inp.addEventListener("input", () => {
     q = inp.value; shown = 100;
     try { sessionStorage.setItem("olc-leads-q", q); } catch (e) {}
