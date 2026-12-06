@@ -561,6 +561,11 @@ PAGES.leveling = async function pageLeveling(main) {
     .filter((t) => t && G().PROGRAMS.every((p) => t[p.key] == null || (d[p.key] != null && d[p.key] >= t[p.key])))
     .sort((a, b) => a.firewall - b.firewall || a.ip.localeCompare(b.ip));
   const finOpen = (() => { try { return sessionStorage.getItem("olc-fin-fold") === "1"; } catch (e) { return false; } })();
+  const pickBox = (ip) => `<input type="checkbox" data-pick="${esc(ip)}" style="display:none;width:22px;height:22px;flex:none;margin:0 10px 0 0">`;
+  const multiTop = (kind, n) => `<button class="btn block ghost" data-multi="${kind}" style="margin-bottom:10px" ${n ? "" : "disabled"}>Select multiple</button>
+      <div data-multibar="${kind}" style="display:none;gap:8px;margin-bottom:10px">
+        <button class="btn primary grow" data-multifinish="${kind}" disabled>Finish</button>
+        <button class="btn grow" data-multicancel="${kind}">Cancel</button></div>`;
   const skipNote = (s) => s.length ? `<div class="skip">skips ${s.length} level${s.length === 1 ? "" : "s"} (${s.join(", ")})</div>` : "";
 
   main.innerHTML = `
@@ -597,24 +602,26 @@ PAGES.leveling = async function pageLeveling(main) {
       <p class="small muted" style="margin:0">Add ${esc(g.unknown.map((p) => p.name).join(", "))} in <a href="#/device">My Device</a> to include ${g.unknown.length === 1 ? "it" : "them"}.</p></div>` : ""}
     <div class="card">
       <div class="card-h">IPs needing to be bypassed soon<span class="r">${soon.length} IP${soon.length === 1 ? "" : "s"}</span></div>
+      ${multiTop("soon", soon.length)}
       <button class="btn block ghost" data-soonreset style="margin-bottom:10px" ${done.size ? "" : "disabled"}>Reset check marks${done.size ? ` (${done.size})` : ""}</button>
       ${soon.length ? `<button class="btn block" data-copyall style="margin-bottom:10px">${IC.copy} Copy all ${soon.length}</button>
-        ${soon.map((x) => `<div class="row soon-row">
-          <div class="fw-pill mono ${x.fw > g.limit ? "over" : ""}"><small>FW</small>${x.fw}</div>
+        <div data-multilist="soon">${soon.map((x) => `<div class="row soon-row">
+          ${pickBox(x.ip)}<div class="fw-pill mono ${x.fw > g.limit ? "over" : ""}"><small>FW</small>${x.fw}</div>
           <a class="grow mono ip-row" href="#/ip/${encodeURIComponent(x.ip)}">${esc(x.ip)}</a>
           <button class="icon-btn" data-copy="${esc(x.ip)}" aria-label="Copy IP">${IC.copy}</button>
-          <button class="btn sm" data-soondone="${esc(x.ip)}" aria-label="Already bypassed">${IC.check}</button></div>`).join("")}`
+          <button class="btn sm" data-soondone="${esc(x.ip)}" aria-label="Already bypassed">${IC.check}</button></div>`).join("")}</div>`
         : `<div class="empty">${hidden ? "All of them are checked off as bypassed." : "Nothing to plan yet."}</div>`}
       <div class="hint">Every IP the guide would pick for the next 3 levels of each app (up to Keygen ${d.keygen}), lowest firewall first. Bypass them ahead of time, then tap ✓ so they stop showing here.${hidden ? ` ${hidden} checked off.` : ""} Check marks stay until you reset them.</div>
     </div>
     <div class="card">
       <details class="fold" data-finfold ${finOpen ? "open" : ""}><summary>Can be removed from your kept bypasses (${finished.length})</summary>
         <div style="margin-top:10px">
-        ${finished.length ? finished.map((t) => `<div class="row soon-row">
-          <div class="fw-pill mono"><small>FW</small>${t.firewall}</div>
+        ${multiTop("fin", finished.length)}
+        ${finished.length ? `<div data-multilist="fin">${finished.map((t) => `<div class="row soon-row">
+          ${pickBox(t.ip)}<div class="fw-pill mono"><small>FW</small>${t.firewall}</div>
           <a class="grow mono ip-row" href="#/ip/${encodeURIComponent(t.ip)}">${esc(t.ip)}</a>
           <button class="icon-btn" data-copy="${esc(t.ip)}" aria-label="Copy IP">${IC.copy}</button>
-          <button class="btn sm" data-finuncheck="${esc(t.ip)}">Uncheck</button></div>`).join("")
+          <button class="btn sm" data-finuncheck="${esc(t.ip)}">Uncheck</button></div>`).join("")}</div>`
           : `<div class="empty">Nothing yet. An IP shows up here once all your apps have passed its levels.</div>`}
         <div class="hint">These are checked IPs where every one of your apps is already at or above that IP's levels, so you don't need to keep them bypassed in the game anymore. Remove the bypass in the game, then tap Uncheck to take it off this list.</div>
         </div>
@@ -628,6 +635,51 @@ PAGES.leveling = async function pageLeveling(main) {
     try { await navigator.clipboard.writeText(text); toast(`Copied ${soon.length} IP${soon.length === 1 ? "" : "s"}`); }
     catch (e) { copy(text); }
   };
+  // Select multiple: pick several IPs, then Finish applies the same action to all of them
+  // (soon list: check off as bypassed; removable list: uncheck).
+  const wireMulti = (kind, apply, doneMsg) => {
+    const list = $(`[data-multilist="${kind}"]`, main), startBtn = $(`[data-multi="${kind}"]`, main);
+    const bar = $(`[data-multibar="${kind}"]`, main);
+    if (!list || !startBtn || !bar) return;
+    const fin = $(`[data-multifinish="${kind}"]`, bar), cancel = $(`[data-multicancel="${kind}"]`, bar);
+    let on = false;
+    const boxes = () => $$("[data-pick]", list);
+    const count = () => boxes().filter((b) => b.checked).length;
+    const paint = () => {
+      const n = count();
+      fin.disabled = !n; fin.textContent = n ? `Finish (${n})` : "Finish";
+      $$(".soon-row", list).forEach((r) => r.style.background = r.querySelector("[data-pick]")?.checked ? "color-mix(in srgb, var(--accent, #4aa3ff) 14%, transparent)" : "");
+    };
+    const setMode = (v) => {
+      on = v;
+      startBtn.style.display = v ? "none" : "";
+      bar.style.display = v ? "flex" : "none";
+      boxes().forEach((b) => { b.style.display = v ? "" : "none"; b.checked = false; });
+      $$("[data-soondone],[data-finuncheck]", list).forEach((b) => (b.style.display = v ? "none" : ""));
+      paint();
+    };
+    startBtn.onclick = () => setMode(true);
+    cancel.onclick = () => setMode(false);
+    list.addEventListener("click", (e) => {
+      if (!on) return;
+      if (e.target.closest("[data-copy]")) return;          // copy still works while picking
+      const row = e.target.closest(".soon-row"); if (!row) return;
+      const cb = row.querySelector("[data-pick]");
+      if (e.target !== cb) { e.preventDefault(); cb.checked = !cb.checked; }
+      paint();
+    });
+    fin.onclick = async () => {
+      const ips = boxes().filter((b) => b.checked).map((b) => b.dataset.pick);
+      if (!ips.length) return;
+      fin.disabled = true;
+      if (!(await apply(ips))) { fin.disabled = false; return toast("Couldn't save that", true); }
+      toast(doneMsg(ips.length)); render();
+    };
+  };
+  wireMulti("soon", async (ips) => { const set = soonDone(); ips.forEach((ip) => set.add(ip)); return saveSoonDone(set); },
+    (n) => `${n} IP${n === 1 ? "" : "s"} checked off`);
+  wireMulti("fin", async (ips) => { const set = soonDone(); ips.forEach((ip) => set.delete(ip)); return saveSoonDone(set); },
+    (n) => `${n} IP${n === 1 ? "" : "s"} unchecked`);
   const finFold = $("[data-finfold]", main);
   if (finFold) finFold.addEventListener("toggle", (e) => { try { sessionStorage.setItem("olc-fin-fold", e.target.open ? "1" : "0"); } catch (x) {} });
   $$("[data-finuncheck]", main).forEach((b) => (b.onclick = async () => {
