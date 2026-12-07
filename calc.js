@@ -233,6 +233,13 @@ PAGES.builder = async function pageBuilder(main) {
     </div>
 
     <div class="card">
+      <div class="card-h">Build as text</div>
+      <pre class="mono small" data-buildtxt style="white-space:pre-wrap;margin:0 0 12px;user-select:text;-webkit-user-select:text"></pre>
+      <button class="btn primary block" data-copybuild>Copy build</button>
+      <div class="hint">For pasting in the game chat. Your IP and wallet are never included.</div>
+    </div>
+
+    <div class="card">
       <div class="card-h">Share this build</div>
       <p class="small muted" style="margin-top:0">One picture of your whole build: every upgrade, where the account lands, and the totals.</p>
       <button class="btn primary block" data-shot>Make image</button>
@@ -277,6 +284,31 @@ PAGES.builder = async function pageBuilder(main) {
       <div><span>XP one level at a time</span><b class="mono">+${n(r.store.xp)}</b></div>
       <div><span>XP one Keygen jump</span><b class="mono">+${n(r.jump.xp)}</b></div>`;
     last = { lv, r, a, one, jump, mix: m2 && m3 ? `≈ ${mix}` : "—", mixCost };
+    $("[data-buildtxt]", main).textContent = buildAsText();
+  };
+
+  /* The build as plain lines for pasting in the game chat (no picture needed). Never includes IP or wallet. */
+  const buildAsText = () => {
+    if (!last) return "";
+    const { lv } = last;
+    // First line must not look like "word:", or iPhone pastes the copy as a web link.
+    const lines = [`Final build (R${state.reboot ?? 0})`];
+    for (const g of U().GROUPS) {
+      const rows = g.keys.filter((k) => lv[k] && !lv[k].error && lv[k].to != null);
+      if (!rows.length) continue;
+      lines.push("", g.title);
+      for (const k of rows) lines.push(`${U().BY_KEY[k].name}: ${levelText(k, lv[k].to)}`);
+    }
+    return lines.join("\n");
+  };
+  $("[data-copybuild]", main).onclick = async () => {
+    const text = buildAsText();
+    try { await navigator.clipboard.writeText(text); O().toast("Build copied"); return; } catch (e) {}
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); O().toast("Build copied"); } catch (e) { O().toast("Couldn't copy", true); }
+    ta.remove();
   };
   const box = (k, side) => $(`[data-k="${k}"][data-side="${side}"]`, main);
   wire(main, state, KEY, update, {
