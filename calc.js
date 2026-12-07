@@ -290,7 +290,7 @@ PAGES.builder = async function pageBuilder(main) {
   /* The build as plain lines for pasting in the game chat (no picture needed). Never includes IP or wallet. */
   const buildAsText = () => {
     if (!last) return "";
-    const { lv } = last;
+    const { lv, one, jump, mix } = last;
     // First line must not look like "word:", or iPhone pastes the copy as a web link.
     const lines = [`Final build (R${state.reboot ?? 0})`];
     for (const g of U().GROUPS) {
@@ -299,6 +299,11 @@ PAGES.builder = async function pageBuilder(main) {
       lines.push("", g.title);
       for (const k of rows) lines.push(`${U().BY_KEY[k].name}: ${levelText(k, lv[k].to)}`);
     }
+    // Where the account lands with each way of leveling, as the builder shows them.
+    lines.push("",
+      `One level at a time: ${one ? `LVL ${one.level}` : "—"}`,
+      `One Keygen jump: ${jump ? `LVL ${jump.level}` : "—"}`,
+      `Jumps of 2 or 3 levels: ${mix}`);
     return lines.join("\n");
   };
   $("[data-copybuild]", main).onclick = async () => {
