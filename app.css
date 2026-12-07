@@ -254,6 +254,8 @@ textarea.input { min-height: 96px; resize: vertical; }
   animation: up .2s cubic-bezier(.2,.8,.2,1);
 }
 @media (min-width: 600px) { .modal-wrap { align-items: center; } .modal { border-radius: 18px; } }
+.modal-wrap.modal-top { align-items: flex-start; }
+.modal-wrap.modal-top .modal { border-radius: 18px; margin-top: 56px; }
 .modal h3 { margin: 0 0 6px; font-size: 18px; }
 .modal p { margin: 0 0 16px; color: var(--dim); }
 .modal .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }

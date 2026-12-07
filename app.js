@@ -59,6 +59,8 @@ function modal(html, onMount, opts = {}) {
   const wrap = document.createElement("div");
   wrap.className = "modal-wrap";
   wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  // Dialogs with a text box sit at the top, so the phone keyboard can't cover what's typed.
+  if (opts.top || /<input\b/.test(html)) wrap.classList.add("modal-top");
   const close = () => wrap.remove();
   if (!opts.sticky) wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
   document.body.appendChild(wrap);
