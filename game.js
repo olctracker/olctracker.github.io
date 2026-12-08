@@ -939,9 +939,12 @@ PAGES.lookup = async function pageLookup(main) {
   let repF = { on: false, dir: "gt", amt: null };
   try { repF = { ...repF, ...JSON.parse(sessionStorage.getItem("olc-lookup-rep") || "{}") }; } catch (e) {}
   main.innerHTML = `
-    <form class="searchbar" data-form>
-      ${IC.search}<input class="input" type="search" name="q" placeholder="Wallet, IP, name, crew or tag" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(saved)}">
-    </form>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <form class="searchbar" data-form style="margin-bottom:0;flex:0 1 250px;min-width:0">
+        ${IC.search}<input class="input" type="search" name="q" placeholder="Wallet, IP, name, crew or tag" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(saved)}">
+      </form>
+      <button class="btn" type="button" data-clear style="flex:none">Clear</button>
+    </div>
     <div class="card compact">
       <details class="fold" data-repfold ${repF.on ? "open" : ""}><summary>Reputation filter${repF.on ? ` <span class="tiny mono muted">· ${repF.dir === "gt" ? "more" : "less"} than ${fmtRep(repF.amt)}</span>` : ""}</summary>
         <form data-repform style="margin-top:12px">
@@ -1056,6 +1059,7 @@ PAGES.lookup = async function pageLookup(main) {
   let timer;
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => show(input.value), 350); });
   $("[data-form]", main).onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); input.blur(); show(input.value); };
+  $("[data-clear]", main).onclick = () => { clearTimeout(timer); input.value = ""; show(""); input.focus(); };
   $("[data-add]", main).onclick = () => addIp();
   show(saved);
 };
