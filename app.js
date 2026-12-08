@@ -145,6 +145,7 @@ const ICON = {
   mail: I('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   formulas: I('<path d="M5 4h14v16H5z"/><path d="M8 8h3M9.5 6.5v3M13 8h3M8 14l3 3M11 14l-3 3M13 15.5h3"/>'),
   shortcut: I('<rect x="7" y="2" width="10" height="20" rx="2"/><circle cx="12" cy="11" r="2.5"/><path d="M10 6h4"/>'),
+  trash: I('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>'),
   reboot: I('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 102-8.1L4 10"/>')
 };
 
@@ -187,6 +188,7 @@ const NAV = [
   { id: "companion", label: "Companion", icon: "device", companionOnly: true },
   { id: "formulas", label: "Formulas", icon: "formulas", adminOnly: true },
   { id: "messages", label: "Messages", icon: "mail", adminOnly: true },
+  { id: "deleted", label: "Deleted Items", icon: "trash", adminOnly: true },
   { id: "contact", label: "Contact Admin", icon: "mail", notAdmin: true }
 ];
 
