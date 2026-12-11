@@ -144,7 +144,6 @@ const ICON = {
   list: I('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>'),
   mail: I('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   formulas: I('<path d="M5 4h14v16H5z"/><path d="M8 8h3M9.5 6.5v3M13 8h3M8 14l3 3M11 14l-3 3M13 15.5h3"/>'),
-  shortcut: I('<rect x="7" y="2" width="10" height="20" rx="2"/><circle cx="12" cy="11" r="2.5"/><path d="M10 6h4"/>'),
   trash: I('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>'),
   reboot: I('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 102-8.1L4 10"/>')
 };
@@ -182,7 +181,6 @@ const NAV = [
   { id: "import", label: "Import IPs", icon: "upload", adminOnly: true },
   { sec: "You" },
   { id: "settings", label: "Settings", icon: "settings" },
-  { id: "shortcut", label: "iPhone Shortcut", icon: "shortcut" },
   { id: "iml", label: "IP Master List", icon: "list", imlOnly: true },
   { id: "aml", label: "Admin Master List", icon: "list", adminOnly: true },
   { id: "companion", label: "Companion", icon: "device", companionOnly: true },
@@ -778,7 +776,7 @@ async function pageMod(main) {
       <div class="card-h">Members<span class="r">${members.length}</span></div>
       <ul class="list">${members.map((p) => `
         <li><div class="grow"><div class="who">${esc(p.username)}${p.id === S.profile.id ? ` <span class="muted tiny">(you)</span>` : ""}</div>
-          <div class="tiny muted">Joined ${fmtDate(p.created_at)}${p.skip_checks ? ` · <span class="badge">skips checks</span>` : ""}${isAdmin() && (p.companion || p.role === "admin") ? ` · <span class="badge">companion</span>` : ""}${isAdmin() && p.iml && p.role !== "admin" ? ` · <span class="badge">IML</span>` : ""}${isAdmin() && p.snapshot_off ? ` · <span class="badge">Snapshot off</span>` : ""}</div></div>
+          <div class="tiny muted">Joined ${fmtDate(p.created_at)}${p.skip_checks ? ` · <span class="badge">skips checks</span>` : ""}${isAdmin() && (p.companion || p.role === "admin") ? ` · <span class="badge">companion</span>` : ""}${isAdmin() && p.iml && p.role !== "admin" ? ` · <span class="badge">IML</span>` : ""}</div></div>
           <span class="badge ${p.role}">${p.role}</span>
           ${canManage(p) ? `<button class="icon-btn" data-manage="${p.id}" aria-label="Manage ${esc(p.username)}">${ICON.dots}</button>` : `<span style="width:44px"></span>`}
         </li>`).join("")}</ul>
@@ -916,7 +914,6 @@ async function pageMod(main) {
         <button class="sheet-btn" data-act="skip">${p.skip_checks ? "Include in activity checks &amp; polls" : "Skip activity checks &amp; polls"}</button>
         ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="comp">${p.companion ? "Turn off Companion access" : "Give Companion access"}</button>`}
         ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="iml">${p.iml ? "Turn off IP Master List" : "Give IP Master List access"}</button>`}
-        ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="snap">${p.snapshot_off ? "Turn on iPhone Shortcut" : "Turn off iPhone Shortcut"}</button>`}
         ${p.companion || p.role === "admin" ? `<button class="sheet-btn" data-act="phone">Reset Companion phone${p.companion_device ? "" : " (none set yet)"}</button>` : ""}` : ""}
       <button class="sheet-btn danger" data-act="del">Delete account</button>
       <button class="btn block" data-act="close" style="margin-top:10px">Cancel</button>`,
@@ -967,15 +964,6 @@ async function pageMod(main) {
           const { error } = await sb.rpc("set_iml", { p_id: p.id, p_on: on });
           if (error) return toast(errMsg(error), true);
           toast(on ? "IP Master List on" : "IP Master List off"); render();
-        });
-        $("[data-act=snap]", w) && ($("[data-act=snap]", w).onclick = async () => {
-          close();
-          const on = !!p.snapshot_off;
-          if (!(await confirmBox({ title: on ? `Turn on the iPhone Shortcut for ${p.username}?` : `Turn off the iPhone Shortcut for ${p.username}?`,
-            body: on ? "Their Snapshot key works again." : "Their Snapshot key stops working right away and their key page shows it's off. What they already captured stays.", ok: "Confirm" }))) return;
-          const { error } = await sb.rpc("set_snapshot", { p_id: p.id, p_on: on });
-          if (error) return toast(errMsg(error), true);
-          toast(on ? "iPhone Shortcut on" : "iPhone Shortcut off"); render();
         });
         $("[data-act=phone]", w) && ($("[data-act=phone]", w).onclick = async () => {
           close();
