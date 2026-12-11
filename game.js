@@ -827,6 +827,21 @@ async function fillNewIps(root) {
   });
 }
 
+/* "Show scrambled" option shared by Lookup, Software and the reputation filter.
+   Saved to the profile (profiles.show_scrambled). Off = scrambled IPs are left out. */
+function showScrambled() { return !!O().S.profile?.show_scrambled; }
+function scrambledChip(on) {
+  return `<button type="button" class="chip ${on ? "on" : ""}" data-showscr aria-pressed="${on ? "true" : "false"}">Show scrambled</button>`;
+}
+async function setShowScrambled(on) {
+  const { S, sb, errMsg, toast } = O();
+  const prev = !!S.profile.show_scrambled;
+  S.profile.show_scrambled = on;
+  const { error } = await sb.rpc("set_show_scrambled", { p_on: on });
+  if (error) { S.profile.show_scrambled = prev; toast(errMsg(error), true); return false; }
+  return true;
+}
+
 /* =========================================================
    SOFTWARE PAGE
    ========================================================= */
@@ -847,7 +862,7 @@ PAGES.software = async function pageSoftware(main) {
         </div>
         <button class="btn primary block" type="submit" style="margin-top:12px">${IC.search} Search</button>
       </form>
-      <div class="hint">All programs ranks IPs by how many of their 10 programs are at that level. Scrambled IPs are left out.</div>
+      <div class="row" style="gap:8px;align-items:center;margin-top:10px"><div class="hint grow" style="margin:0">All programs ranks IPs by how many of their 10 programs are at that level.${showScrambled() ? "" : " Scrambled IPs are left out."}</div>${scrambledChip(showScrambled())}</div>
       <div data-results style="margin-top:12px"></div>
     </div>
 
@@ -871,7 +886,8 @@ PAGES.software = async function pageSoftware(main) {
     results.innerHTML = `<div class="empty">Searching…</div>`;
     const n = Number(lvl);
     // scrambled IPs can't be found in the game; scanned-only IPs have nothing but an IP/FW yet
-    let q = sb.from("targets").select("*").eq("scrambled", false).eq("scanned_only", false);
+    let q = sb.from("targets").select("*").eq("scanned_only", false);
+    if (!showScrambled()) q = q.eq("scrambled", false);
     q = prog === "all" ? q.or(PROGRAMS.map((p) => `${p.key}.eq.${n}`).join(",")) : q.eq(prog, n);
     const { data, error } = await q.limit(300);
     if (error) { results.innerHTML = `<div class="err">${esc(errMsg(error))}</div>`; return; }
@@ -891,6 +907,13 @@ PAGES.software = async function pageSoftware(main) {
     if (!/^\d{1,4}$/.test(f.lvl.value.trim())) return toast("Enter a level number", true);
     search(f.prog.value, f.lvl.value.trim());
   };
+  $("[data-showscr]", main).onclick = async (e) => {
+    if (!(await setShowScrambled(!showScrambled()))) return;
+    e.currentTarget.classList.toggle("on", showScrambled());
+    e.currentTarget.setAttribute("aria-pressed", showScrambled() ? "true" : "false");
+    const f = $("[data-search]", main);
+    if (/^\d{1,4}$/.test(f.lvl.value.trim())) search(f.prog.value, f.lvl.value.trim());
+  };
   if (last.prog && last.lvl) search(last.prog, last.lvl);
 
   $("[data-open]", main).onsubmit = (e) => {
@@ -901,7 +924,9 @@ PAGES.software = async function pageSoftware(main) {
   };
   $("[data-add]", main).onclick = () => addIp();
 
-  const recent = await dropCrew((await sb.from("targets").select("*").eq("scanned_only", false).order("updated_at", { ascending: false }).limit(15)).data || [], (t) => [t.ip]);
+  let recentQ = sb.from("targets").select("*").eq("scanned_only", false);
+  if (!showScrambled()) recentQ = recentQ.eq("scrambled", false);
+  const recent = await dropCrew((await recentQ.order("updated_at", { ascending: false }).limit(15)).data || [], (t) => [t.ip]);
   const ul = $("[data-recent]", main);
   if (!ul) return;
   ul.innerHTML = (recent || []).length ? recent.map((t) => targetRow(t)).join("") : `<li class="empty">Nothing saved yet.</li>`;
@@ -945,6 +970,7 @@ PAGES.lookup = async function pageLookup(main) {
       </form>
       <button class="btn" type="button" data-clear style="flex:none">Clear</button>
     </div>
+    <div class="row" style="justify-content:flex-end;margin:-4px 0 10px">${scrambledChip(showScrambled())}</div>
     <div class="card compact">
       <details class="fold" data-repfold ${repF.on ? "open" : ""}><summary>Reputation filter${repF.on ? ` <span class="tiny mono muted">· ${repF.dir === "gt" ? "more" : "less"} than ${fmtRep(repF.amt)}</span>` : ""}</summary>
         <form data-repform style="margin-top:12px">
@@ -992,10 +1018,13 @@ PAGES.lookup = async function pageLookup(main) {
     wallets = await dropCrew(wallets, (w) => [w.wallet, w.ip].filter(Boolean));
     ips = await dropCrew(ips, (t) => [t.ip]);
     named = await dropCrew(named, (t) => [t.ip]);
+    const hideScr = !showScrambled();
+    if (hideScr) { ips = ips.filter((t) => !t.scrambled); named = named.filter((t) => !t.scrambled); }
     ips = newestFirst(ips); named = newestFirst(named);
     const full = [...new Set(wallets.map((w) => w.ip).filter(isFullIp))];
     const tmap = {};
     if (full.length) ((await sb.from("targets").select("*").in("ip", full)).data || []).forEach((t) => (tmap[t.ip] = t));
+    if (hideScr) wallets = wallets.filter((w) => !(w.ip && tmap[w.ip]?.scrambled));
 
     out.innerHTML = `
       ${!term ? `<div class="page-title">Recently updated wallets</div>` : ""}
@@ -1031,6 +1060,7 @@ PAGES.lookup = async function pageLookup(main) {
     repOut.innerHTML = `<div class="card"><div class="empty">Loading…</div></div>`;
     let q = sb.from("targets").select("*").not("reputation", "is", null);
     q = repF.dir === "gt" ? q.gt("reputation", repF.amt) : q.lt("reputation", repF.amt);
+    if (!showScrambled()) q = q.eq("scrambled", false);
     const { data, error } = await q.order("reputation", { ascending: false }).limit(REP_LIMIT);
     if (error) { repOut.innerHTML = `<div class="card"><div class="empty">${esc(error.message)}</div></div>`; return; }
     const rows = await dropCrew(data || [], (t) => [t.ip]);
@@ -1061,6 +1091,13 @@ PAGES.lookup = async function pageLookup(main) {
   $("[data-form]", main).onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); input.blur(); show(input.value); };
   $("[data-clear]", main).onclick = () => { clearTimeout(timer); input.value = ""; show(""); input.focus(); };
   $("[data-add]", main).onclick = () => addIp();
+  $("[data-showscr]", main).onclick = async (e) => {
+    if (!(await setShowScrambled(!showScrambled()))) return;
+    e.currentTarget.classList.toggle("on", showScrambled());
+    e.currentTarget.setAttribute("aria-pressed", showScrambled() ? "true" : "false");
+    show(input.value);
+    showRep();
+  };
   show(saved);
 };
 

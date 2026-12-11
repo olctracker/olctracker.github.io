@@ -756,6 +756,9 @@ PAGES.history = async function pageHistory(main, arg) {
   const maxGap = Math.max(0.1, ...gaps.map((x) => x.d));
   const pill = (r) => r.device_class ? `<span class="cls-pill sm cls-${esc(r.device_class)}">${esc(clsName(r.device_class))}</span>` : `<span class="muted">—</span>`;
   const dayKey = (t) => new Date(t).toDateString();
+  const tm = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const when = (t) => `${fmtDate(t)}<span class="tiny muted" style="display:block;font-weight:400">${esc(tm(t))}</span>`;
+  const dur = (d) => d < 2 ? `${Math.round(d * 24)} hours` : `${Math.round(d)} days`;
   const newest = [...lv].reverse();
   let shown = 40;
 
@@ -776,10 +779,10 @@ PAGES.history = async function pageHistory(main, arg) {
       <div class="row"><div class="card-h grow" style="margin:0">Run R${sel.run}</div>${pill(sel)}
         ${sel.network_class && sel.network_class !== sel.device_class ? `<span class="cls-pill sm cls-${esc(sel.network_class)}">net ${esc(clsName(sel.network_class))}</span>` : ""}</div>
       <div class="run-meta">
-        <div>Started<b>${fmtDate(sel.started_at)}</b></div>
-        <div>Reached 50<b class="${sel.hit50_at ? "" : "muted"}">${sel.hit50_at ? fmtDate(sel.hit50_at) : "not yet"}</b></div>
-        <div>Rebooted<b class="${sel.ended_at ? "" : "muted"}">${sel.ended_at ? fmtDate(sel.ended_at) : "not yet"}</b></div>
-        <div>Total<b>${Math.max(0, Math.round(st.total))} day${Math.round(st.total) === 1 ? "" : "s"}</b></div>
+        <div>Started<b>${when(sel.started_at)}</b></div>
+        <div>Reached 50<b class="${sel.hit50_at ? "" : "muted"}">${sel.hit50_at ? when(sel.hit50_at) : "not yet"}</b></div>
+        <div>Rebooted<b class="${sel.ended_at ? "" : "muted"}">${sel.ended_at ? when(sel.ended_at) : "not yet"}</b></div>
+        <div>Total<b>${dur(Math.max(0, st.total))}</b></div>
       </div>
       ${gaps.length ? `<div class="tiny mono muted" style="margin-bottom:6px">DAYS PER PLAYER LEVEL</div>
         <div class="dpl">${gaps.slice(-12).map((x) => `<span>${x.from != null ? `${x.from}→${x.to}` : `→${x.to}`}</span><i style="width:${Math.max(3, (x.d / maxGap) * 100)}%"></i><span>${fmtDays(x.d)}</span>`).join("")}</div>
@@ -801,7 +804,7 @@ PAGES.history = async function pageHistory(main, arg) {
       const k = dayKey(x.at);
       if (k !== last) { last = k; h += `<li class="day">${k === today ? "Today · " : ""}${esc(fmtDate(x.at))}</li>`; }
       const p = x.app === "player_level";
-      h += `<li class="tap" data-del="${x.id}"><span class="${p ? "pl" : ""}">${esc(appName(x.app))}</span><span class="lv ${p ? "pl" : ""}">→ ${x.level}</span></li>`;
+      h += `<li class="tap" data-del="${x.id}"><span class="${p ? "pl" : ""}">${esc(appName(x.app))}</span><span class="lv ${p ? "pl" : ""}"><span class="tiny muted" style="margin-right:8px">${esc(tm(x.at))}</span>→ ${x.level}</span></li>`;
     }
     $("[data-tl]", main).innerHTML = h || `<li class="empty">No level-ups recorded in this run yet.</li>`;
     $("[data-more]", main).hidden = newest.length <= shown;
