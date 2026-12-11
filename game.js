@@ -968,9 +968,9 @@ PAGES.lookup = async function pageLookup(main) {
       <form class="searchbar" data-form style="margin-bottom:0;flex:0 1 250px;min-width:0">
         ${IC.search}<input class="input" type="search" name="q" placeholder="Wallet, IP, name, crew or tag" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(saved)}">
       </form>
+      <button class="btn sm ${showScrambled() ? "primary" : ""}" type="button" data-showscr aria-pressed="${showScrambled() ? "true" : "false"}" style="flex:none">Scrambled</button>
       <button class="btn" type="button" data-clear style="flex:none">Clear</button>
     </div>
-    <div class="row" style="justify-content:flex-end;margin:-4px 0 10px">${scrambledChip(showScrambled())}</div>
     <div class="card compact">
       <details class="fold" data-repfold ${repF.on ? "open" : ""}><summary>Reputation filter${repF.on ? ` <span class="tiny mono muted">· ${repF.dir === "gt" ? "more" : "less"} than ${fmtRep(repF.amt)}</span>` : ""}</summary>
         <form data-repform style="margin-top:12px">
@@ -1092,9 +1092,10 @@ PAGES.lookup = async function pageLookup(main) {
   $("[data-clear]", main).onclick = () => { clearTimeout(timer); input.value = ""; show(""); input.focus(); };
   $("[data-add]", main).onclick = () => addIp();
   $("[data-showscr]", main).onclick = async (e) => {
+    const b = e.currentTarget;
     if (!(await setShowScrambled(!showScrambled()))) return;
-    e.currentTarget.classList.toggle("on", showScrambled());
-    e.currentTarget.setAttribute("aria-pressed", showScrambled() ? "true" : "false");
+    b.classList.toggle("primary", showScrambled());
+    b.setAttribute("aria-pressed", showScrambled() ? "true" : "false");
     show(input.value);
     showRep();
   };
