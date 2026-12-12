@@ -350,11 +350,20 @@ PAGES.logs = async function pageLogs(main) {
       <div class="card-h">Paste your log</div>
       <p class="small muted" style="margin-top:0">In the game, copy your own log and paste it here. Overlapping pastes are fine: nothing is counted twice.</p>
       <textarea class="input mono log-box" rows="8" placeholder="[10-5 14:21] Stole 1,770 Crypto from wasd...518c&#10;[10-5 14:21] Accessed device at 217.142.211.154"></textarea>
-      <div class="row" style="gap:8px;margin:10px 0 12px">
+      <div class="row" style="gap:8px;margin:10px 0 8px">
         <button class="btn grow" data-clear>Clear</button>
         <button class="btn primary grow" data-save disabled>Save log</button>
       </div>
+      <div class="row" style="gap:8px;margin:0 0 12px">
+        <button class="btn grow" data-draft-add disabled>Add to draft</button>
+        <button class="btn grow" data-draft-edit disabled>Edit draft</button>
+        <button class="btn grow" data-draft-submit disabled>Submit draft</button>
+      </div>
       <div data-preview></div>
+    </div>
+    <div class="card" data-draft-card>
+      <div class="card-h">Current run draft</div>
+      <div data-draft-body><div class="loading" style="min-height:60px">Loading</div></div>
     </div>
     <div class="card">
       <div class="card-h">Recent activity</div>
@@ -366,6 +375,7 @@ PAGES.logs = async function pageLogs(main) {
   const show = () => {
     parsed = ta.value.trim() ? parseMyLog(ta.value) : null;
     save.disabled = !parsed || (!parsed.visits.length && !parsed.attacks.length && !parsed.downloads.length && !parsed.crackVisits.length);
+    if (addBtn) addBtn.disabled = !parsed;
     if (!parsed) { prev.innerHTML = ""; return; }
     const v = parsed.visits, a = parsed.attacks;
     const stolen = v.reduce((s, x) => s + x.stolen, 0), prox = v.filter((x) => !x.ip || fullyHidden(x.ip)).reduce((s, x) => s + x.stolen, 0);
@@ -386,6 +396,85 @@ PAGES.logs = async function pageLogs(main) {
           ? `<li><span class="ev-t mono">${gameTime(e.at)}</span><span class="grow"><span class="mono">${esc(e.ip || "?")}</span>${e.wallet ? ` <span class="muted small">${esc(e.wallet)}</span>` : ""}${e.repeats ? ` <span class="badge">×${e.repeats + 1}</span>` : ""}</span><b class="${e.stolen ? "gain" : "muted"}">${e.stolen ? "+" + fmt(e.stolen) : "empty"}</b></li>`
           : `<li><span class="ev-t mono">${gameTime(e.at)}</span><span class="grow"><span class="mono">${esc(e.ip || "?")}</span> <span class="muted small">hit you</span></span><b class="loss">${e.amount ? "−" + fmt(e.amount) : "0"}</b></li>`).join("")}</ul>`;
   };
+  /* ----- draft: saved to the account, newest lines on top ----- */
+  const addBtn = $("[data-draft-add]", main), editBtn = $("[data-draft-edit]", main), submitBtn = $("[data-draft-submit]", main);
+  const body = $("[data-draft-body]", main);
+  let draftLines = "", editing = false;
+  const normLine = (l) => l.trim().replace(/\s+/g, " ");
+  const countLines = (arr) => arr.reduce((m, l) => ((m[l] = (m[l] || 0) + 1), m), {});
+  // New paste goes above the draft. A line in both is kept once (overlapping pastes).
+  function mergeDraft(newText, oldText) {
+    const nl = String(newText).split(/\r?\n/).map(normLine).filter(Boolean);
+    const ol = String(oldText || "").split(/\r?\n/).map(normLine).filter(Boolean);
+    const nc = countLines(nl), oc = countLines(ol), seen = {}, out = [];
+    for (const l of [...nl, ...ol]) {
+      seen[l] = (seen[l] || 0) + 1;
+      if (seen[l] <= Math.max(nc[l] || 0, oc[l] || 0)) out.push(l);
+    }
+    return out.join("\n");
+  }
+  async function saveDraft(text) {
+    const { error } = await sb.from("log_drafts").upsert({ user_id: S.profile.id, lines: text, updated_at: new Date().toISOString() });
+    if (error) { toast(errMsg(error), true); return false; }
+    draftLines = text; editing = false; renderDraft();
+    return true;
+  }
+  function renderDraft() {
+    const has = !!draftLines.trim();
+    editBtn.disabled = !has; submitBtn.disabled = !has;
+    if (editing) {
+      body.innerHTML = `
+        <textarea class="input mono log-box" rows="8" data-draft-text>${esc(draftLines)}</textarea>
+        <div class="row" style="gap:8px;margin-top:10px">
+          <button class="btn grow" data-draft-cancel>Cancel</button>
+          <button class="btn primary grow" data-draft-savechg>Save changes</button>
+        </div>`;
+      $("[data-draft-cancel]", body).onclick = () => { editing = false; renderDraft(); };
+      $("[data-draft-savechg]", body).onclick = async (e) => {
+        O().btnBusy(e.currentTarget, true, "Saving…");
+        try { await saveDraft(mergeDraft($("[data-draft-text]", body).value, "")); }
+        finally { O().btnBusy(e.currentTarget, false); }
+      };
+      return;
+    }
+    if (!has) { body.innerHTML = `<div class="empty">Nothing in your draft yet. Paste part of your log and tap Add to draft.</div>`; return; }
+    const p = parseMyLog(draftLines), v = p.visits;
+    const stolen = v.reduce((s, x) => s + x.stolen, 0), empty = v.filter((x) => !x.stolen).length;
+    body.innerHTML = `
+      <div class="preview">
+        <div class="pv"><b>${v.length}</b><span>targets hit</span></div>
+        <div class="pv"><b>${fmt(stolen)}</b><span>stolen</span></div>
+        <div class="pv"><b>${empty}</b><span>empty</span></div>
+      </div>
+      <ul class="list events" style="margin-top:10px">${[...v].sort((x, y) => y.at - x.at).map((e) =>
+        `<li><span class="ev-t mono">${gameTime(e.at)}</span><span class="grow"><span class="mono">${esc(e.ip || "?")}</span>${e.wallet ? ` <span class="muted small">${esc(e.wallet)}</span>` : ""}</span><b class="${e.stolen ? "gain" : "muted"}">${e.stolen ? "+" + fmt(e.stolen) : "empty"}</b></li>`).join("")}</ul>`;
+  }
+  async function loadDraft() {
+    const { data, error } = await sb.from("log_drafts").select("lines").eq("user_id", S.profile.id).maybeSingle();
+    if (error) { body.innerHTML = `<div class="err">${esc(errMsg(error))}</div>`; return; }
+    draftLines = data?.lines || "";
+    renderDraft();
+  }
+  addBtn.onclick = async () => {
+    const text = ta.value.trim();
+    if (!text) return;
+    O().btnBusy(addBtn, true, "Adding…");
+    try { if (await saveDraft(mergeDraft(text, draftLines))) { ta.value = ""; show(); } }
+    finally { O().btnBusy(addBtn, false); }
+  };
+  editBtn.onclick = () => { editing = true; renderDraft(); };
+  submitBtn.onclick = async () => {
+    if (!draftLines.trim()) return;
+    O().btnBusy(submitBtn, true, "Submitting…");
+    try {
+      const r = await saveParsed(parseMyLog(draftLines));
+      await saveDraft("");
+      toast(`Draft submitted · ${r.visits} visit${r.visits === 1 ? "" : "s"} · +${fmt(r.stolen)}${r.skipped ? ` · ${r.skipped} already saved` : ""}`);
+      loadRecent();
+    } catch (e) { toast(errMsg(e), true); }
+    finally { O().btnBusy(submitBtn, false); }
+  };
+
   ta.addEventListener("input", show);
   $("[data-clear]", main).onclick = () => { ta.value = ""; show(); ta.focus(); };
   save.onclick = async () => {
@@ -416,6 +505,7 @@ PAGES.logs = async function pageLogs(main) {
       : `<li class="empty">Nothing saved yet. Paste your log above.</li>`;
   }
   loadRecent();
+  loadDraft();
 };
 
 /* =========================================================
