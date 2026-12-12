@@ -140,6 +140,21 @@ function newestFirst(list) {
     .flatMap((g) => g.rows.sort((a, b) => a.depth - b.depth || (a.t.updated_at < b.t.updated_at ? 1 : -1) || a.i - b.i).map((r) => r.t));
 }
 
+// Hack Ex 2 reboot loadouts (guide #reboot). R1-R5 each pair a device with its network.
+const LOADOUTS = [
+  { key: "ghost", name: "Ghost", net: "Ghost Link" },
+  { key: "vector", name: "Vector", net: "Contra Band" },
+  { key: "scythe", name: "Scythe", net: "Harvest Node" },
+  { key: "cipher", name: "Cipher", net: "Void Net" },
+  { key: "apex", name: "Apex", net: "Null Route" }
+];
+const romanToInt = (s) => {
+  const v = { I: 1, V: 5, X: 10, L: 50, C: 100 }, u = String(s).toUpperCase();
+  let t = 0;
+  for (let i = 0; i < u.length; i++) { const c = v[u[i]], n = v[u[i + 1]] || 0; t += c < n ? -c : c; }
+  return t;
+};
+
 function readTargetPaste(text) {
   const lines = String(text || "").split(/\r?\n/).map((l) => l.trim().replace(/\s+/g, " ")).filter(Boolean);
   const low = lines.map((l) => l.toLowerCase());
@@ -150,15 +165,15 @@ function readTargetPaste(text) {
   //   old: "LVL 26" then (past "//") "REP 8,077"
   //   new: "LVL", the reboot tag "R1" (optional), "62", then "REP", "133,322"
   for (let i = 0; i < low.length; i++) {
-    let lvl = null, rep = null;
-    const one = /^lvl\.?\s*(\d{1,4})$/.exec(low[i]);
+    let lvl = null, rep = null, rb = null;
+    const one = /^lvl\.?\s*(?:r(\d{1,3})\s+)?(\d{1,4})$/.exec(low[i]);
     if (one) {
       let j = i + 1; while (j < low.length && /^\/\/\s*$/.test(low[j])) j++;
       const r = /^rep\.?\s*([\d,]{1,15})$/.exec(low[j] || "");
-      if (r) { lvl = one[1]; rep = r[1]; }
+      if (r) { lvl = one[2]; rep = r[1]; rb = one[1] || null; }
     } else if (/^lvl\.?$/.test(low[i])) {
       let j = i + 1;
-      while (j < low.length && /^(r\d{1,3}|\/\/)$/.test(low[j])) j++;      // reboot tag
+      while (j < low.length && /^(r\d{1,3}|\/\/)$/.test(low[j])) { if (/^r\d/.test(low[j])) rb = low[j].slice(1); j++; }  // reboot tag
       const n = /^(\d{1,4})$/.exec(low[j] || "");
       let k = j + 1; while (k < low.length && /^\/\/\s*$/.test(low[k])) k++;
       const r = /^rep\.?\s*([\d,]{1,15})?$/.exec(low[k] || "");
@@ -169,6 +184,7 @@ function readTargetPaste(text) {
     out.screens.push("device");
     out.player_level = Number(lvl);
     out.reputation = Number(rep.replace(/,/g, ""));
+    if (rb) out.reboot_num = Number(rb);
     // Name and crew: "> GhostDrop _ [GSEX]" on one line or split over several.
     // Whatever is inside [ ] is the crew tag, never part of the name.
     for (let k = i - 1; k >= 0 && k >= i - 6; k--) {
@@ -196,6 +212,30 @@ function readTargetPaste(text) {
     if (fw != null) out.device_sw.firewall = fw;
     if (en != null) out.device_sw.password_encryptor = en;
   }
+  // Reboot loadout from SYSTEM INFO: "DEVICE Scythe V", "NETWORK Harvest Node VIII"
+  const sysVal = (label) => {
+    for (let i = 0; i < lines.length; i++) {
+      const m = new RegExp("^" + label + "\\b\\s*:?\\s*(.*)$", "i").exec(lines[i]);
+      if (!m) continue;
+      let v = m[1].trim();
+      if (!v && lines[i + 1]) v = lines[i + 1].trim();
+      if (v && !/^home\b/i.test(v)) return v;
+    }
+    return null;
+  };
+  const loadoutOf = (text, byNet) => {
+    if (!text) return {};
+    const parts = text.split(/\s+/);
+    let lvl = null;
+    if (parts.length > 1 && /^[IVXLC]+$/i.test(parts[parts.length - 1])) lvl = romanToInt(parts.pop());
+    const name = parts.join(" ").toLowerCase();
+    const hit = LOADOUTS.find((l) => (byNet ? l.net : l.name).toLowerCase() === name);
+    return hit ? { key: hit.key, level: lvl } : {};
+  };
+  const dv = loadoutOf(sysVal("device"), false), nv = loadoutOf(sysVal("network"), true);
+  if (dv.key) { out.reboot_device = dv.key; if (dv.level) out.device_level = dv.level; }
+  if (nv.key) { out.reboot_network = nv.key; if (nv.level) out.network_level = nv.level; }
+
   // Wallet
   const wAt = low.indexOf("wallet address");
   if (wAt >= 0 && /^[a-z0-9]{6,80}$/i.test(lines[wAt + 1] || "")) { out.wallet = shortWallet(lines[wAt + 1]); out.screens.push("wallet"); }
@@ -551,6 +591,19 @@ function youLine(m) {
 /* =========================================================
    TARGET PAGE  (#/ip/<ip>)
    ========================================================= */
+// Reboot summary for a target: "Reboot 6 · device Scythe (lv 5) · network Harvest Node (lv 8)"
+function rebootCard(t) {
+  if (!t || (t.reboot_num == null && !t.reboot_device && !t.reboot_type)) return "";
+  const { esc } = O();
+  const name = (k, net) => { const l = LOADOUTS.find((x) => x.key === k); return l ? (net ? l.net : l.name) : k; };
+  const rows = [];
+  if (t.reboot_num != null) rows.push(["Reboot", `R${t.reboot_num}`]);
+  if (t.reboot_type) rows.push(["Type", name(t.reboot_type)]);
+  if (t.reboot_device) rows.push(["Device", `${name(t.reboot_device)}${t.device_level ? ` · lv ${t.device_level}` : ""}`]);
+  if (t.reboot_network) rows.push(["Network", `${name(t.reboot_network, true)}${t.network_level ? ` · lv ${t.network_level}` : ""}`]);
+  return `<div class="card compact"><div class="card-h">Reboot</div>${rows.map(([k, v]) => `<div class="row small" style="justify-content:space-between;padding:4px 0"><span class="muted">${esc(k)}</span><span class="mono">${esc(v)}</span></div>`).join("")}</div>`;
+}
+
 PAGES.ip = async function pageTarget(main, ip) {
   const { sb, esc, $, $$, toast, errMsg, isMod, render, fmtDateTime } = O();
   ip = tidyIp(ip);
@@ -596,6 +649,7 @@ PAGES.ip = async function pageTarget(main, ip) {
       </div>
       ${youLine(mine)}
     </div>
+    ${rebootCard(t)}
 
     ${!t ? `<div class="card"><div class="card-h">Not saved yet</div>
       <p class="small muted" style="margin-top:0">This IP isn't in the crew database. Save it to start tracking.</p>
@@ -966,7 +1020,7 @@ PAGES.lookup = async function pageLookup(main) {
   main.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
       <form class="searchbar" data-form style="margin-bottom:0;flex:0 1 250px;min-width:0">
-        ${IC.search}<input class="input" type="search" name="q" placeholder="Wallet, IP, name, crew or tag" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(saved)}">
+        ${IC.search}<input class="input" type="search" name="q" placeholder="Wallet, IP, name, crew, tag or reboot" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(saved)}">
       </form>
       <button class="btn sm ${showScrambled() ? "primary" : ""}" type="button" data-showscr aria-pressed="${showScrambled() ? "true" : "false"}" style="flex:none">Scrambled</button>
       <button class="btn" type="button" data-clear style="flex:none">Clear</button>
@@ -1005,11 +1059,14 @@ PAGES.lookup = async function pageLookup(main) {
       const nameReq = !looksIp && nameTerm.length >= 2
         ? sb.from("targets").select("*").or(`account_name.ilike."*${nameTerm}*",crew_name.ilike."*${nameTerm}*",crew_tag.ilike."*${nameTerm}*"`).order("crew_name").limit(60)
         : null;
-      const [res, nameRes] = await Promise.all([Promise.all(reqs), nameReq || Promise.resolve(null)]);
+      const rbHit = !looksIp && LOADOUTS.find((l) => [l.key, l.name, l.net].some((x) => x.toLowerCase() === term.toLowerCase()));
+      const rbReq = rbHit ? sb.from("targets").select("*").or(`reboot_type.eq.${rbHit.key},reboot_device.eq.${rbHit.key},reboot_network.eq.${rbHit.key}`).limit(60) : null;
+      const [res, nameRes, rbRes] = await Promise.all([Promise.all(reqs), nameReq || Promise.resolve(null), rbReq || Promise.resolve(null)]);
       const seen = new Set();
       res.slice(0, isFullIp(term) ? 2 : 1).forEach((r) => (r.data || []).forEach((w) => { if (!seen.has(w.wallet)) { seen.add(w.wallet); wallets.push(w); } }));
       if (looksIp) ips = res[res.length - 1].data || [];
       if (nameRes && !nameRes.error) named = nameRes.data || [];
+      if (rbRes && !rbRes.error) named = [...new Map([...named, ...(rbRes.data || [])].map((t) => [t.ip, t])).values()];
     }
     if (term.length >= 6) {
       const who = await crewInfo(term);
@@ -1225,6 +1282,14 @@ PAGES.add = async function pageAdd(main, prefill) {
             <button type="button" data-st="unknown">Unknown</button><button type="button" data-st="active">Active</button><button type="button" data-st="inactive" class="on">Inactive</button></div>
           <div class="hint" data-st-hint></div></div>
         <label class="f" style="margin-top:12px"><span>Player level</span>${numIn("player_level", "e.g. 32")}</label>
+        <label class="f"><span>Reboot number (optional)</span>${numIn("reboot_num", "e.g. 6")}</label>
+        <label class="f"><span>Reboot type</span><select class="input" name="reboot_type"><option value="">—</option>${LOADOUTS.map((l) => `<option value="${l.key}">${l.name}</option>`).join("")}</select></label>
+        <div data-rb-deep hidden>
+          <label class="f"><span>Reboot device</span><select class="input" name="reboot_device"><option value="">—</option>${LOADOUTS.map((l) => `<option value="${l.key}">${l.name}</option>`).join("")}</select></label>
+          <label class="f"><span>Device level</span>${numIn("device_level", "e.g. 5")}</label>
+          <label class="f"><span>Reboot network</span><select class="input" name="reboot_network"><option value="">—</option>${LOADOUTS.map((l) => `<option value="${l.key}">${l.net}</option>`).join("")}</select></label>
+          <label class="f"><span>Network level</span>${numIn("network_level", "e.g. 8")}</label>
+        </div>
         <button type="button" class="pool-toggle" data-pool aria-pressed="false"><span class="box">${IC.check}</span>
           <span class="grow"><b>Add to inactive spam list</b><span class="tiny muted" data-pool-note>Shared with the crew. Saves the IP as Inactive.</span></span></button>
       </div>
@@ -1303,9 +1368,10 @@ PAGES.add = async function pageAdd(main, prefill) {
     report = (pR && !pR.error && pR.data) || null;
     const ws = (wR.data || []).map((w) => w.wallet);
     if (existing) {
-      ["player_level", "account_name", "crew_name", "crew_tag", "reputation", ...PROGRAMS.map((p) => p.key)].forEach((k) => {
+      ["player_level", "account_name", "crew_name", "crew_tag", "reputation", "reboot_num", "reboot_type", "reboot_device", "reboot_network", "device_level", "network_level", ...PROGRAMS.map((p) => p.key)].forEach((k) => {
         if (f[k].value.trim() === "" && existing[k] != null) f[k].value = existing[k];
       });
+      rbDeep();
       setStatus(existing.status || "unknown");
       if (!f.wallet.value.trim() && ws.length) f.wallet.value = ws[0];
       countSw();
@@ -1320,6 +1386,9 @@ PAGES.add = async function pageAdd(main, prefill) {
       : "";
     $("[data-st-hint]", main).textContent = statusLocked() ? "Only a Mod can change a known status. Flag it on the IP page if it's wrong." : "";
   };
+  // Reboot 6 and up asks for device and network
+  const rbDeep = () => { const n = Number(f.reboot_num.value); $("[data-rb-deep]", main).hidden = !(n >= 6); };
+  f.reboot_num.addEventListener("input", rbDeep);
   f.ip.addEventListener("input", () => checkIp());
   if (prefill) checkIp(); else setTimeout(() => f.ip.focus(), 60);
 
@@ -1336,6 +1405,15 @@ PAGES.add = async function pageAdd(main, prefill) {
     if (r.player_level != null) { f.player_level.value = r.player_level; got.push(`LVL ${r.player_level}`); }
     if (r.reputation != null) { f.reputation.value = r.reputation; got.push(`rep ${r.reputation.toLocaleString()}`); }
     if (r.wallet) { f.wallet.value = r.wallet; got.push("wallet ID"); }
+    if (r.reboot_num != null) { f.reboot_num.value = r.reboot_num; got.push(`reboot R${r.reboot_num}`); }
+    if (r.reboot_device) {
+      f.reboot_device.value = r.reboot_device; f.reboot_type.value = r.reboot_device;
+      got.push(`${LOADOUTS.find((l) => l.key === r.reboot_device).name} device`);
+    }
+    if (r.reboot_network) { f.reboot_network.value = r.reboot_network; got.push("reboot network"); }
+    if (r.device_level != null) f.device_level.value = r.device_level;
+    if (r.network_level != null) f.network_level.value = r.network_level;
+    rbDeep();
     const swN = Object.keys(r.software).length;
     Object.entries(r.software).forEach(([k, v]) => (f[k].value = v));
     if (swN) got.push(`${swN} software level${swN === 1 ? "" : "s"}`);
@@ -1387,6 +1465,25 @@ PAGES.add = async function pageAdd(main, prefill) {
       if (v && (!existing || existing[k] !== v)) row[k] = v;
     }
     if (!existing || (existing.status !== status && !statusLocked())) row.status = status;
+    const rbN = f.reboot_num.value.trim(), rbType = f.reboot_type.value || null;
+    if (rbN !== "") {
+      if (!/^\d{1,3}$/.test(rbN)) return (errBox.textContent = "Reboot number must be a number");
+      row.reboot_num = Number(rbN);
+    }
+    if (row.reboot_num >= 6) {
+      const dev = f.reboot_device.value, net = f.reboot_network.value;
+      if (!dev || !net) return (errBox.textContent = "Reboot 6 and up needs a reboot device and network");
+      row.reboot_device = dev; row.reboot_network = net;
+    } else if (rbType) {
+      row.reboot_device = rbType; row.reboot_network = rbType;
+    }
+    if (rbType) row.reboot_type = rbType;
+    for (const k of ["device_level", "network_level"]) {
+      const v = f[k].value.trim();
+      if (v === "") continue;
+      if (!/^\d{1,2}$/.test(v)) return (errBox.textContent = "Levels must be numbers");
+      row[k] = Number(v);
+    }
     const addingToPool = toPool && !existing?.in_pool;
     if (addingToPool) {
       const lvl = Number(f.player_level.value.trim() || existing?.player_level || 0);
