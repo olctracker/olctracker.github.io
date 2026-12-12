@@ -1025,6 +1025,24 @@ PAGES.lookup = async function pageLookup(main) {
   const saved = sessionStorage.getItem("olc-lookup") || "";
   let repF = { on: false, dir: "gt", amt: null };
   try { repF = { ...repF, ...JSON.parse(sessionStorage.getItem("olc-lookup-rep") || "{}") }; } catch (e) {}
+  /* software filter: any number of "app <, >, = number" rules (all must match), plus sort and copy */
+  const SW_APPS = [["firewall", "Firewall"], ["bypasser", "Bypasser"], ["password_cracker", "Password Cracker"],
+    ["password_encryptor", "Password Encryptor"], ["antivirus", "Antivirus"], ["proxy", "Proxy"], ["trace", "Trace"],
+    ["spam", "Spam"], ["siphon", "Siphon"], ["rootkit", "Rootkit"]];
+  const SW_NAME = Object.fromEntries(SW_APPS);
+  const SW_OP = { lt: "<", gt: ">", eq: "=" };
+  let swF = { filters: [], sort: "firewall", dir: "asc" };
+  try {
+    const j = JSON.parse(sessionStorage.getItem("olc-lookup-sw") || "{}");
+    swF = {
+      filters: (Array.isArray(j.filters) ? j.filters : []).filter((f) => SW_NAME[f.col] && SW_OP[f.op] && Number.isInteger(f.v)),
+      sort: j.sort === "player_level" ? "player_level" : "firewall",
+      dir: j.dir === "desc" ? "desc" : "asc"
+    };
+  } catch (e) {}
+  const swChips = () => swF.filters.map((f, i) =>
+    `<button type="button" class="chip on" data-swrm="${i}">${esc(SW_NAME[f.col])} ${SW_OP[f.op]} ${f.v} ×</button>`).join("");
+  const swTitle = () => `Software filter${swF.filters.length ? ` <span class="tiny mono muted">· ${swF.filters.length} active</span>` : ""}`;
   main.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
       <form class="searchbar" data-form style="margin-bottom:0;flex:0 1 250px;min-width:0">
@@ -1045,10 +1063,32 @@ PAGES.lookup = async function pageLookup(main) {
         </form>
       </details>
     </div>
+    <div class="card compact">
+      <details class="fold" data-swfold ${swF.filters.length ? "open" : ""}><summary data-swtitle>${swTitle()}</summary>
+        <div class="chips" data-swchips style="margin-top:12px">${swChips()}</div>
+        <form data-swform style="margin-top:12px">
+          <div class="row" style="gap:8px;margin-bottom:8px">
+            <select class="input sm-select grow" name="col" aria-label="Software">${SW_APPS.map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select>
+            <select class="input sm-select" name="op" aria-label="Compare"><option value="lt">less than</option><option value="gt">more than</option><option value="eq">equal to</option></select>
+            <input class="input mono" name="v" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="30" aria-label="Level" style="width:76px;flex:none">
+          </div>
+          <button class="btn block" type="submit">${IC.plus} Add filter</button>
+        </form>
+        <div class="tiny muted" style="margin:14px 0 6px">Sort by</div>
+        <select class="input sm-select" data-swsort aria-label="Sort by" style="width:100%;margin-bottom:8px"><option value="firewall" ${swF.sort === "firewall" ? "selected" : ""}>Firewall</option><option value="player_level" ${swF.sort === "player_level" ? "selected" : ""}>Player level</option></select>
+        <div class="seg" style="margin-bottom:12px"><button type="button" data-swdir="asc" class="${swF.dir === "asc" ? "on" : ""}">Least to greatest</button><button type="button" data-swdir="desc" class="${swF.dir === "desc" ? "on" : ""}">Greatest to least</button></div>
+        <div class="tiny muted" style="margin-bottom:6px">Copy list: the IPs from the top of the list below</div>
+        <form class="row" data-swcopy style="gap:8px">
+          <input class="input mono grow" name="n" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="How many, e.g. 25" aria-label="How many IPs to copy">
+          <button class="btn primary" type="submit">Copy list</button>
+        </form>
+      </details>
+    </div>
     <button class="btn block ghost" data-add style="margin-bottom:14px">${IC.plus} Add IP</button>
     <div data-rep></div>
+    <div data-sw></div>
     <div data-out></div>`;
-  const out = $("[data-out]", main), input = $("input", main), repOut = $("[data-rep]", main);
+  const out = $("[data-out]", main), input = $("input", main), repOut = $("[data-rep]", main), swOut = $("[data-sw]", main);
 
   const show = async (raw) => {
     let term = tidyTerm(raw);
@@ -1151,6 +1191,68 @@ PAGES.lookup = async function pageLookup(main) {
   $("[data-repclear]", main) && ($("[data-repclear]", main).onclick = () => { repF = { ...repF, on: false }; saveRep(); render(); });
   showRep();
 
+  /* software filter: every rule must match; sorted as chosen; top 200 shown, up to 1,000 can be copied */
+  const SW_SHOW = 200, SW_FETCH = 1000;
+  let swRows = [], swRun = 0;
+  const saveSw = () => { try { sessionStorage.setItem("olc-lookup-sw", JSON.stringify(swF)); } catch (e) {} };
+  const showSw = async () => {
+    const run = ++swRun;
+    if (!swF.filters.length) { swRows = []; swOut.innerHTML = ""; return; }
+    swOut.innerHTML = `<div class="card"><div class="empty">Loading…</div></div>`;
+    let q = sb.from("targets").select("*");
+    swF.filters.forEach((f) => { q = f.op === "lt" ? q.lt(f.col, f.v) : f.op === "gt" ? q.gt(f.col, f.v) : q.eq(f.col, f.v); });
+    if (!showScrambled()) q = q.eq("scrambled", false);
+    const { data, error } = await q.order(swF.sort, { ascending: swF.dir === "asc", nullsFirst: false }).order("ip").limit(SW_FETCH);
+    if (run !== swRun) return;   // the filters changed while this was loading
+    if (error) { swOut.innerHTML = `<div class="card"><div class="empty">${esc(error.message)}</div></div>`; return; }
+    swRows = await dropCrew(data || [], (t) => [t.ip]);
+    if (run !== swRun) return;
+    const apps = [...new Set(swF.filters.map((f) => f.col))].filter((c) => c !== "firewall");
+    const more = (t) => (apps.length ? `<div class="tiny muted">${apps.map((c) => `${SW_NAME[c]} ${dash(t[c])}`).join(" · ")}</div>` : "");
+    const shown = swRows.slice(0, SW_SHOW);
+    swOut.innerHTML = `<div class="card"><div class="card-h">${esc(swF.filters.map((f) => `${SW_NAME[f.col]} ${SW_OP[f.op]} ${f.v}`).join(" and "))}<span class="r">${swRows.length}${(data || []).length >= SW_FETCH ? "+" : ""}</span></div>
+      ${shown.length ? `<ul class="list">${shown.map((t) => targetRow(t, more(t))).join("")}</ul>
+        ${swRows.length > SW_SHOW || (data || []).length >= SW_FETCH ? `<div class="hint">Showing the top ${Math.min(SW_SHOW, swRows.length)}. Copy list can take up to ${Math.min(swRows.length, SW_FETCH).toLocaleString("en-US")}. Add a filter to narrow it down.</div>` : ""}`
+        : `<div class="empty">No saved IPs match${showScrambled() ? "" : " (scrambled IPs are left out)"}.</div>`}</div>`;
+    bindRows(swOut);
+  };
+  const swRefresh = () => {
+    $("[data-swchips]", main).innerHTML = swChips();
+    $("[data-swtitle]", main).innerHTML = swTitle();
+    $$("[data-swrm]", main).forEach((b) => (b.onclick = () => { swF.filters.splice(Number(b.dataset.swrm), 1); saveSw(); swRefresh(); showSw(); }));
+  };
+  const sf = $("[data-swform]", main);
+  sf.onsubmit = (e) => {
+    e.preventDefault();
+    const v = sf.v.value.trim();
+    if (!/^\d{1,4}$/.test(v)) { O().toast("Enter a level, like 30", true); return; }
+    swF.filters.push({ col: sf.col.value, op: sf.op.value, v: Number(v) });
+    sf.v.value = ""; sf.v.blur();
+    saveSw(); swRefresh(); showSw();
+  };
+  $("[data-swsort]", main).onchange = (e) => { swF.sort = e.target.value === "player_level" ? "player_level" : "firewall"; saveSw(); showSw(); };
+  $$("[data-swdir]", main).forEach((b) => (b.onclick = () => {
+    swF.dir = b.dataset.swdir;
+    $$("[data-swdir]", main).forEach((x) => x.classList.toggle("on", x === b));
+    saveSw(); showSw();
+  }));
+  $("[data-swcopy]", main).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, n = Number(f.n.value.trim());
+    if (!swF.filters.length || !swRows.length) { O().toast("Add a filter first. There are no IPs to copy", true); return; }
+    if (!Number.isInteger(n) || n < 1) { O().toast("Type how many IPs to copy", true); return; }
+    const ips = swRows.slice(0, n).map((t) => t.ip), text = ips.join("\n");
+    const said = `Copied ${ips.length} IP${ips.length === 1 ? "" : "s"}${n > ips.length ? ` (only ${ips.length} match)` : ""}`;
+    try { await navigator.clipboard.writeText(text); O().toast(said); return; } catch (err) {}
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); O().toast(said); } catch (err) { O().toast("Couldn't copy", true); }
+    ta.remove();
+  };
+  swRefresh();
+  showSw();
+
   let timer;
   input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => show(input.value), 350); });
   $("[data-form]", main).onsubmit = (e) => { e.preventDefault(); clearTimeout(timer); input.blur(); show(input.value); };
@@ -1163,6 +1265,7 @@ PAGES.lookup = async function pageLookup(main) {
     b.setAttribute("aria-pressed", showScrambled() ? "true" : "false");
     show(input.value);
     showRep();
+    showSw();
   };
   show(saved);
 };
