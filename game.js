@@ -455,6 +455,14 @@ function pasteDialog(ip, target) {
         set("player_level", r.player_level, `LVL ${r.player_level}`);
         set("reputation", r.reputation, `rep ${r.reputation != null ? r.reputation.toLocaleString() : ""}`);
         PROGRAMS.forEach((p) => { if (p.key in sw && (t0[p.key] == null || Number(t0[p.key]) !== sw[p.key])) row[p.key] = sw[p.key]; });
+        if (r.reboot_num != null) set("reboot_num", r.reboot_num, `reboot R${r.reboot_num}`);
+        if (r.reboot_device) {
+          set("reboot_device", r.reboot_device, `${LOADOUTS.find((l) => l.key === r.reboot_device).name} device`);
+          if (t0.reboot_type !== r.reboot_device) row.reboot_type = r.reboot_device;
+        }
+        if (r.reboot_network) set("reboot_network", r.reboot_network, "reboot network");
+        if (r.device_level != null) set("device_level", r.device_level, `device lv ${r.device_level}`);
+        if (r.network_level != null) set("network_level", r.network_level, `network lv ${r.network_level}`);
         if (r.wallet) { wallet = r.wallet; info.push("wallet ID"); }
         const any = Object.keys(row).length || wallet;
         $("[data-yes]", w).disabled = !any || other;
