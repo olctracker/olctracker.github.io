@@ -439,10 +439,14 @@ PAGES.logs = async function pageLogs(main) {
     }
     if (!has) { body.innerHTML = `<div class="empty">Nothing in your draft yet. Paste part of your log and tap Add to draft.</div>`; return; }
     const p = parseMyLog(draftLines), v = p.visits;
-    const stolen = v.reduce((s, x) => s + x.stolen, 0), empty = v.filter((x) => !x.stolen).length;
+    // One target = one unique IP (or wallet, when the IP is hidden), however many times it was hit
+    const tk = (x) => (x.ip && !fullyHidden(x.ip) ? x.ip : x.wallet || x.ip || "?");
+    const targets = new Map();
+    for (const x of v) targets.set(tk(x), (targets.get(tk(x)) || 0) + x.stolen);
+    const stolen = [...targets.values()].reduce((s, n) => s + n, 0), empty = [...targets.values()].filter((n) => !n).length;
     body.innerHTML = `
       <div class="preview">
-        <div class="pv"><b>${v.length}</b><span>targets hit</span></div>
+        <div class="pv"><b>${targets.size}</b><span>targets hit</span></div>
         <div class="pv"><b>${fmt(stolen)}</b><span>stolen</span></div>
         <div class="pv"><b>${empty}</b><span>empty</span></div>
       </div>
