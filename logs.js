@@ -32,6 +32,7 @@ function readLine(raw) {
   let r;
   if ((r = /^Accessed device at (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "visit", ip: ipOrHidden(r[1]) };
   if ((r = /^Device accessed from (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "attacked", ip: ipOrHidden(r[1]) };
+  if ((r = /^Bypassed firewall on (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "bypass", ip: ipOrHidden(r[1]) };
   if ((r = /^Stole ([\d,]+) Crypto from (\S+)$/i.exec(text))) return { m, kind: "stole", amount: num(r[1]), wallet: r[2] };
   if ((r = /^([\d,]+) Crypto transferred to (\S+)$/i.exec(text))) return { m, kind: "lost", amount: num(r[1]), wallet: r[2] };
   if (/^Cracking password on /i.test(text)) return { m, kind: "crack" };
@@ -67,12 +68,18 @@ function parseMyLog(text, now = new Date()) {
   }
   recs.reverse();                                   // oldest first
 
-  const visits = [], attacks = [], dl = new Map();
+  const visits = [], attacks = [], bypasses = [], dl = new Map();
   let open = null, lastAttack = null, unmatched = 0;
   for (const r of recs) {
     if (r.kind === "download") {
       // "Downloading LvN <program> from <IP>": that IP has the program at level N (newest line wins)
       if (G().isFullIp(r.ip)) dl.set(r.ip + "|" + r.app, { ip: r.ip, app: r.app, level: r.level, at: r.at });
+      continue;
+    }
+    if (r.kind === "bypass") {
+      // "Bypassed firewall on <IP>": a target they got into the firewall of. Only Victim Logs uses
+      // these (as leads); they never count as visits or touch the crypto stats.
+      bypasses.push({ ip: r.ip, at: r.at, hash: r.hash });
       continue;
     }
     if (r.kind === "visit") {
@@ -99,7 +106,7 @@ function parseMyLog(text, now = new Date()) {
   // A visit used only to start a password crack isn't a crypto visit: the crypto is taken
   // on a later visit. Those are left out (kept in crackVisits for Leads and cleanup).
   const crackVisits = visits.filter((v) => v.crack && !v.stolen);
-  return { visits: visits.filter((v) => !(v.crack && !v.stolen)), crackVisits, attacks,
+  return { visits: visits.filter((v) => !(v.crack && !v.stolen)), crackVisits, attacks, bypasses,
     downloads: [...dl.values()], lines: recs.length, unmatched };
 }
 

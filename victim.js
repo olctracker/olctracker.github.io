@@ -26,7 +26,8 @@ function walletPairs(read) {
 // One lead event per log line that names a full IP (no amounts)
 function leadEvents(read) {
   const tag = (kind) => (e) => ({ ...e, kind });
-  return [...read.visits.map(tag("visit")), ...(read.crackVisits || []).map(tag("visit")), ...read.attacks.map(tag("attack"))]
+  return [...read.visits.map(tag("visit")), ...(read.crackVisits || []).map(tag("visit")), ...(read.bypasses || []).map(tag("visit")),
+    ...read.attacks.map(tag("attack"))]
     .filter((e) => fullIp(e.ip))
     .map((e) => ({ hash: "vic:" + e.hash, ip: e.ip, wallet: e.wallet || null, at: e.at.toISOString(), kind: e.kind }));
 }
@@ -49,7 +50,7 @@ window.OLC_VICTIM_TEST = {
 // Every IP and wallet ID in a pasted log (hidden IPs left out)
 function allKeys(read) {
   const keys = new Set();
-  [...read.visits, ...read.attacks].forEach((e) => {
+  [...read.visits, ...read.attacks, ...(read.bypasses || [])].forEach((e) => {
     if (!hidden(e.ip)) keys.add(e.ip);
     if (e.wallet) keys.add(e.wallet);
   });
