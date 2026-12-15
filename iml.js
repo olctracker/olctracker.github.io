@@ -47,8 +47,8 @@ const KIND = ["Full IP", "One hidden", "Two hidden"];
 // Both lists work the same: the IP Master List (shared with members the Admin
 // turns it on for) and the Admin Master List (Admin only, its own IPs).
 const LISTS = {
-  iml: { title: "IP Master List", short: "IML", ips: "iml_ips", done: "iml_done", add: "iml_add", addFw: "iml_add_fw", setDone: "iml_set_done", del: "iml_delete", who: " for everyone who uses it" },
-  aml: { title: "Admin Master List", short: "AML", ips: "aml_ips", done: "aml_done", add: "aml_add", addFw: "aml_add", setDone: "aml_set_done", del: "aml_delete", who: "" }
+  iml: { title: "IP Master List", short: "IML", ips: "iml_ips", done: "iml_done", add: "iml_add", addFw: "iml_add_fw", setDone: "iml_set_done", setDoneMany: "iml_set_done_many", delIds: "iml_delete_ids", del: "iml_delete", who: " for everyone who uses it" },
+  aml: { title: "Admin Master List", short: "AML", ips: "aml_ips", done: "aml_done", add: "aml_add", addFw: "aml_add", setDone: "aml_set_done", setDoneMany: "aml_set_done_many", delIds: "aml_delete_ids", del: "aml_delete", who: "" }
 };
 
 PAGES.iml = (main) => pageList(main, LISTS.iml);
@@ -77,7 +77,8 @@ async function pageList(main, L) {
   const done = rows.filter((r) => r.done).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
   const plural = (n) => `${n} IP${n === 1 ? "" : "s"}`;
 
-  const row = (r) => `<div class="row soon-row">
+  const row = (r) => `<div class="row soon-row" data-row="${r.id}">
+      <input type="checkbox" class="selbox" data-sel="${r.id}" style="display:none;width:22px;height:22px;flex:none" aria-label="Select">
       <div class="grow">${r.hidden ? `<span class="mono">${esc(r.ip)}</span>` : `<a class="mono" href="#/ip/${encodeURIComponent(r.ip)}">${esc(r.ip)}</a>`}${r.fw != null ? ` <span class="muted">· FW ${esc(String(r.fw))}</span>` : ""}
         <div class="tiny muted">${KIND[r.hidden] || ""}${r.added_by_name ? ` · added by ${esc(r.added_by_name)}` : ""}</div></div>
       <button class="icon-btn" data-copy="${esc(r.ip)}" aria-label="Copy IP">${G().IC.copy}</button>
@@ -101,6 +102,19 @@ async function pageList(main, L) {
       <div class="tiny muted" data-preview style="margin-top:6px">Full IPs and IPs with 1 or 2 hidden parts (xxx). 3 or 4 hidden parts are left out.</div>
     </div>
     <div class="card">
+      <div class="row" style="margin-bottom:6px;gap:8px">
+        <button class="btn sm ghost" data-selmode ${rows.length ? "" : "disabled"}>Select</button>
+        <div class="grow"></div>
+      </div>
+      <div data-bulk style="display:none;position:sticky;top:0;z-index:5;background:var(--card,#fff);padding:8px 0;margin-bottom:6px;border-bottom:1px solid rgba(128,128,128,.3)">
+        <div class="tiny muted" data-selcount style="margin-bottom:6px">0 selected</div>
+        <div class="row wrap" style="gap:8px">
+          <button class="btn sm ghost" data-selall>All</button>
+          <button class="btn sm ghost" data-selnone>None</button>
+          <button class="btn sm grow" data-bulkdone disabled>Complete</button>
+          <button class="btn sm danger grow" data-bulkdel disabled>Delete</button>
+        </div>
+      </div>
       ${open.length ? grouped(open) : `<div class="empty">Nothing on the list. Paste some IPs above.</div>`}
       <div class="row wrap" style="margin-top:12px;gap:8px">
         <button class="btn grow" data-copyiml ${open.length ? "" : "disabled"}>${G().IC.copy} Copy ${L.short}</button>
@@ -157,6 +171,49 @@ async function pageList(main, L) {
   };
   $$("[data-done]", main).forEach((b) => (b.onclick = () => setDone(b.dataset.done, true)));
   $$("[data-undo]", main).forEach((b) => (b.onclick = () => setDone(b.dataset.undo, false)));
+
+  // Select mode: tick several IPs, then Complete or Delete them together.
+  let selMode = false;
+  const boxes = () => $$("[data-sel]", main);
+  const picked = () => boxes().filter((b) => b.checked).map((b) => Number(b.dataset.sel));
+  const refreshSel = () => {
+    const n = picked().length;
+    $("[data-selcount]", main).textContent = `${n} selected`;
+    $("[data-bulkdone]", main).disabled = !n;
+    $("[data-bulkdel]", main).disabled = !n;
+  };
+  const setSelMode = (on) => {
+    selMode = on;
+    $("[data-selmode]", main).textContent = on ? "Cancel" : "Select";
+    $("[data-bulk]", main).style.display = on ? "" : "none";
+    boxes().forEach((b) => { b.style.display = on ? "" : "none"; if (!on) b.checked = false; });
+    $$("[data-copy],[data-done],[data-undo]", main).forEach((b) => { b.style.display = on ? "none" : ""; });
+    refreshSel();
+  };
+  $("[data-selmode]", main).onclick = () => setSelMode(!selMode);
+  boxes().forEach((b) => (b.onchange = refreshSel));
+  $$("[data-row]", main).forEach((r) => (r.onclick = (ev) => {
+    if (!selMode) return;
+    const b = $("[data-sel]", r);
+    if (ev.target === b) return;
+    ev.preventDefault();
+    b.checked = !b.checked; refreshSel();
+  }));
+  $("[data-selall]", main).onclick = () => { boxes().forEach((b) => (b.checked = true)); refreshSel(); };
+  $("[data-selnone]", main).onclick = () => { boxes().forEach((b) => (b.checked = false)); refreshSel(); };
+  $("[data-bulkdone]", main).onclick = async () => {
+    const ids = picked(); if (!ids.length) return;
+    const { error: e } = await sb.rpc(L.setDoneMany, { p_ids: ids, p_done: true });
+    if (e) return toast(errMsg(e), true);
+    toast(`Completed ${plural(ids.length)}`); render();
+  };
+  $("[data-bulkdel]", main).onclick = async () => {
+    const ids = picked(); if (!ids.length) return;
+    if (!(await confirmBox({ title: `Delete ${plural(ids.length)}?`, body: `They are removed from this list${L.who}. IP profiles stay in the database. This can't be undone.`, ok: "Delete", danger: true }))) return;
+    const { error: e } = await sb.rpc(L.delIds, { p_ids: ids });
+    if (e) return toast(errMsg(e), true);
+    toast(`Deleted ${plural(ids.length)}`); render();
+  };
 
   $("[data-delcomplete]", main).onclick = async () => {
     if (!(await confirmBox({ title: `Delete ${plural(done.length)} from Complete?`, body: `The IPs you checked off are removed from the list${L.who}.`, ok: "Delete", danger: true }))) return;
