@@ -106,7 +106,7 @@ async function pageList(main, L) {
         <button class="btn sm ghost" data-selmode ${rows.length ? "" : "disabled"}>Select</button>
         <div class="grow"></div>
       </div>
-      <div data-bulk style="display:none;position:sticky;top:0;z-index:5;background:var(--card,#fff);padding:8px 0;margin-bottom:6px;border-bottom:1px solid rgba(128,128,128,.3)">
+      <div data-bulk style="display:none;position:sticky;top:0;z-index:5;background:var(--panel);padding:8px 0;margin-bottom:6px;border-bottom:1px solid var(--line)">
         <div class="tiny muted" data-selcount style="margin-bottom:6px">0 selected</div>
         <div class="row wrap" style="gap:8px">
           <button class="btn sm ghost" data-selall>All</button>
