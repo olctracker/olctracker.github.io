@@ -57,6 +57,25 @@ function allKeys(read) {
   return [...keys];
 }
 
+// Saves a victim log exactly like pasting it and tapping Save. Returns { ips, linked, added, software, leadErr }.
+async function saveVictimRead(read) {
+  const { sb } = O();
+  const pairs = walletPairs(read), events = leadEvents(read), downloads = read.downloads || [];
+  let linked = 0, added = 0, leadErr = null;
+  for (const p of pairs) {
+    const { error } = await sb.rpc("link_wallet", { p_wallet: p.wallet, p_ip: p.ip });
+    if (!error) linked++;
+  }
+  for (let i = 0; i < events.length && !leadErr; i += 300) {
+    const { data, error } = await sb.rpc("ingest_leads", { p_events: events.slice(i, i + 300) });
+    if (error) leadErr = error; else added += Number(data) || 0;
+  }
+  let software = 0;
+  if (downloads.length && window.OLC_LOGS) software = await window.OLC_LOGS.saveDownloads(downloads).catch(() => 0);
+  return { ips: leadIps(events).length, pairs: pairs.length, linked, added, software, leadErr };
+}
+window.OLC_VICTIM = { saveVictimText: (text, now = new Date()) => saveVictimRead(window.OLC_LOG_TEST.parseMyLog(text, now)) };
+
 PAGES.victim = async function pageVictim(main) {
   const { sb, S, esc, $, toast, btnBusy, fmtDate, errMsg } = O();
   // targets I deleted from my Crypto tracker
@@ -118,17 +137,8 @@ PAGES.victim = async function pageVictim(main) {
   $("[data-clear]", main).onclick = () => { ta.value = ""; show(); ta.focus(); };
   save.onclick = async () => {
     btnBusy(save, true, "Saving…");
-    let linked = 0, added = 0, leadErr = null;
-    for (const p of pairs) {
-      const { error } = await sb.rpc("link_wallet", { p_wallet: p.wallet, p_ip: p.ip });
-      if (!error) linked++;
-    }
-    for (let i = 0; i < events.length && !leadErr; i += 300) {
-      const { data, error } = await sb.rpc("ingest_leads", { p_events: events.slice(i, i + 300) });
-      if (error) leadErr = error; else added += Number(data) || 0;
-    }
-    let swN = 0;
-    if (downloads.length && window.OLC_LOGS) swN = await window.OLC_LOGS.saveDownloads(downloads).catch(() => 0);
+    const r = await saveVictimRead(window.OLC_LOG_TEST.parseMyLog(ta.value.trim()));
+    const { linked, added, leadErr } = r, swN = r.software;
     btnBusy(save, false);
     const ipCount = leadIps(events).length;
     const parts = [];

@@ -336,7 +336,11 @@ async function saveDownloads(downloads) {
   return n;
 }
 
-window.OLC_LOGS = { saveDownloads };
+window.OLC_LOGS = {
+  saveDownloads,
+  // Reads a whole "my log" text in, exactly like pasting it and tapping Save (used for logs uploaded from Companion).
+  saveMyLogText: (text, now = new Date()) => saveParsed(parseMyLog(text, now)),
+};
 
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");
 const ago = (d) => {

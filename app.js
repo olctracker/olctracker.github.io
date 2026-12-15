@@ -395,6 +395,7 @@ async function enter() {
   buildShell();
   applyHomeIcon();
   render();
+  processLogInbox();
 }
 
 function buildShell() {
@@ -1396,6 +1397,55 @@ async function boot() {
   noteAppOpen();
   await enter();
 }
+
+/* Logs uploaded from Companion (Save my log / Save victim log) wait in log_inbox until
+   the member opens OLC Database; then they're read in here exactly like a paste. Each
+   upload is claimed first so two open tabs never read the same one twice. */
+let inboxBusy = false;
+async function processLogInbox() {
+  if (inboxBusy || !S.profile) return;
+  inboxBusy = true;
+  try {
+    const { data: rows, error } = await sb.from("log_inbox").select("id,kind,created_at")
+      .eq("user_id", S.profile.id).is("processed_at", null).order("id").limit(20);
+    if (error || !rows || !rows.length) return;
+    let mine = { visits: 0, stolen: 0, attacks: 0 }, vic = { ips: 0, linked: 0 }, done = 0, failed = 0;
+    for (const row of rows) {
+      const { data: claimed } = await sb.from("log_inbox").update({ processed_at: new Date().toISOString() })
+        .eq("id", row.id).is("processed_at", null).select("text").maybeSingle();
+      if (!claimed) continue;
+      try {
+        const now = new Date(row.created_at);
+        let result;
+        if (row.kind === "mine") {
+          const r = await window.OLC_LOGS.saveMyLogText(claimed.text, now);
+          mine.visits += r.visits; mine.stolen += r.stolen; mine.attacks += r.attacks;
+          result = `${r.visits} visits, +${r.stolen}, ${r.attacks} hits, ${r.skipped || 0} already saved`;
+        } else {
+          const r = await window.OLC_VICTIM.saveVictimText(claimed.text, now);
+          if (r.leadErr) throw r.leadErr;
+          vic.ips += r.ips; vic.linked += r.linked;
+          result = `${r.ips} IPs, ${r.linked} wallets linked, ${r.software} software`;
+        }
+        await sb.from("log_inbox").update({ result }).eq("id", row.id);
+        done++;
+      } catch (e) {
+        failed++;
+        // Let it try again next time the site opens.
+        await sb.from("log_inbox").update({ processed_at: null, result: "error: " + errMsg(e) }).eq("id", row.id);
+      }
+    }
+    if (done) {
+      const parts = [];
+      if (mine.visits || mine.attacks) parts.push(`My log: ${mine.visits} visit${mine.visits === 1 ? "" : "s"} · +${Math.round(mine.stolen).toLocaleString("en-US")}`);
+      if (vic.ips || vic.linked) parts.push(`Victim logs: ${vic.ips} IP${vic.ips === 1 ? "" : "s"}`);
+      toast(`From Companion: ${parts.join(" · ") || `${done} log${done === 1 ? "" : "s"} read in (nothing new)`}`);
+    }
+    if (failed) toast(`${failed} Companion log${failed === 1 ? "" : "s"} couldn't be read in. It'll try again next time.`, true);
+  } catch (e) {
+  } finally { inboxBusy = false; }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") processLogInbox(); });
 
 sb.auth.onAuthStateChange((event, session) => {
   S.session = session;
