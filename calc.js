@@ -16,6 +16,9 @@ const num = (v) => (v === "" || v == null ? null : Number(v));
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || "{}"); } catch (e) { return {}; } };
 const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
+/** Apps a brand-new character starts with at level 1 (every other app starts at 0). */
+const START_AT_ONE = new Set(["bypasser", "password_cracker", "firewall", "password_encryptor"]);
+
 /** How a level reads: Botnet tiers by name, one-time items Yes/No. */
 function levelText(key, v) {
   const it = U().BY_KEY[key];
@@ -342,8 +345,11 @@ PAGES.builder = async function pageBuilder(main) {
     O().toast(up ? `${up} app${up === 1 ? "" : "s"} raised to Keygen ${kg}` : `All software is already at Keygen ${kg} or higher`);
   };
   $("[data-reset]", main).onclick = async () => {
-    if (!(await O().confirmBox({ title: "Reset current levels?", body: "Sets every current level to zero. Device and Network go to 1 and Botnet to Free, the lowest they can be.", ok: "Reset", danger: true }))) return;
-    state.cur = Object.fromEntries(U().ITEMS.map((it) => [it.key, String(it.min)]));
+    if (!(await O().confirmBox({ title: "Reset all levels?", body: "A brand-new character: Bypasser, Password Cracker, Firewall and Password Encryptor go to 1, Device and Network to 1, Botnet to Free, and everything else to 0. Start and end levels both go back to these.", ok: "Reset", danger: true }))) return;
+    // Start and end both go back to a fresh character's levels
+    const fresh = (it) => String(START_AT_ONE.has(it.key) ? 1 : it.min);
+    state.cur = Object.fromEntries(U().ITEMS.map((it) => [it.key, fresh(it)]));
+    state.end = Object.fromEntries(U().ITEMS.map((it) => [it.key, fresh(it)]));
     keep(KEY, state); render();
   };
 
