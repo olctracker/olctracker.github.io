@@ -32,6 +32,7 @@ const isMod = () => S.profile && ["mod", "admin"].includes(S.profile.role);
 const isAdmin = () => S.profile && S.profile.role === "admin";
 const hasIml = () => S.profile && (S.profile.iml || S.profile.role === "admin");
 const hasCompanion = () => S.profile && (S.profile.companion || S.profile.role === "admin");
+const hasSnapshot = () => S.profile && (S.snapshot || S.profile.role === "admin");
 const fmtDate = (d) => new Date(d).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 const fmtDateTime = (d) => new Date(d).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const logo = () => S.settings.logo_url || "icon-512.png";
@@ -145,7 +146,8 @@ const ICON = {
   mail: I('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>'),
   formulas: I('<path d="M5 4h14v16H5z"/><path d="M8 8h3M9.5 6.5v3M13 8h3M8 14l3 3M11 14l-3 3M13 15.5h3"/>'),
   trash: I('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>'),
-  reboot: I('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 102-8.1L4 10"/>')
+  reboot: I('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 102-8.1L4 10"/>'),
+  camera: I('<path d="M3.5 8h3.2l1.8-2.6h7l1.8 2.6h3.2v11h-17z"/><circle cx="12" cy="13.2" r="3.4"/>')
 };
 
 /* ---------------- routes ---------------- */
@@ -184,6 +186,7 @@ const NAV = [
   { id: "iml", label: "IP Master List", icon: "list", imlOnly: true },
   { id: "aml", label: "Admin Master List", icon: "list", adminOnly: true },
   { id: "companion", label: "Companion", icon: "device", companionOnly: true },
+  { id: "snapshot", label: "Snapshot", icon: "camera", snapshotOnly: true },
   { id: "formulas", label: "Formulas", icon: "formulas", adminOnly: true },
   { id: "messages", label: "Messages", icon: "mail", adminOnly: true },
   { id: "deleted", label: "Deleted Items", icon: "trash", adminOnly: true },
@@ -220,6 +223,7 @@ function routeFromHash() {
   if (item.notAdmin && isAdmin()) return "messages";
   if (item.companionOnly && !hasCompanion()) return "home";
   if (item.imlOnly && !hasIml()) return "home";
+  if (item.snapshotOnly && !hasSnapshot()) return "home";
   return r;
 }
 
@@ -251,6 +255,10 @@ async function loadProfile() {
   const { data } = await sb.from("profiles").select("*").eq("id", uid).maybeSingle();
   S.profile = data || null;
   if (S.profile) applyTheme(S.profile.theme);
+  S.snapshot = false;
+  if (S.profile && S.profile.role !== "admin") {
+    try { const { data: on } = await sb.rpc("snapshot_allowed"); S.snapshot = !!on; } catch (e) {}
+  }
 }
 /* Open 100/hr spam reports, leaving out IPs marked scrambled since they were reported
    (a scrambled IP can't be found in the game, so there's nothing to check). */
@@ -424,7 +432,7 @@ function buildShell() {
 }
 
 function renderNav() {
-  const items = NAV.filter((n) => !(n.modOnly && !isMod()) && !(n.adminOnly && !isAdmin()) && !(n.notAdmin && isAdmin()) && !(n.companionOnly && !hasCompanion()) && !(n.imlOnly && !hasIml()));
+  const items = NAV.filter((n) => !(n.modOnly && !isMod()) && !(n.adminOnly && !isAdmin()) && !(n.notAdmin && isAdmin()) && !(n.companionOnly && !hasCompanion()) && !(n.imlOnly && !hasIml()) && !(n.snapshotOnly && !hasSnapshot()));
   $("#nav").innerHTML = items.map((n) => n.sec
     ? `<div class="nav-sec">${esc(n.sec)}</div>`
     : `<a href="#/${n.id}" class="${(S.route === "ip" || S.route === "add" ? "lookup" : S.route) === n.id ? "active" : ""}">${ICON[n.icon]}<span>${esc(n.label)}</span>
@@ -452,6 +460,7 @@ async function render() {
     if (S.route === "home") await pageHome(main);
     else if (S.route === "settings") await pageSettings(main);
     else if (S.route === "companion") await pageCompanion(main);
+    else if (S.route === "snapshot") await pageSnapshot(main);
     else if (S.route === "mod") await pageMod(main);
     else if (S.route === "review") await pageReview(main);
     else if (window.OLC_PAGES && window.OLC_PAGES[S.route]) await window.OLC_PAGES[S.route](main, S.arg);
@@ -566,6 +575,71 @@ async function pageCompanion(main) {
       finally { btnBusy(btn, false); }
     };
   }
+}
+
+/* =========================================================
+   SNAPSHOT (members the Admin has turned Snapshot on for)
+   ========================================================= */
+async function pageSnapshot(main) {
+  const [{ data: me, error }, { data: rel }] = await Promise.all([
+    sb.rpc("my_snapshot_key"),
+    sb.from("snapshot_release").select("build,updated_at").eq("id", 1).maybeSingle()
+  ]);
+  if (error) throw error;
+  if (!me || !me.enabled) {
+    main.innerHTML = `<div class="card"><div class="card-h">Snapshot</div><p class="small muted" style="margin:0">Snapshot is off for your account. Ask the Admin if you'd like it.</p></div>`;
+    return;
+  }
+  main.innerHTML = `
+    <div class="card">
+      <div class="card-h">Snapshot for Android${rel ? `<span class="r">build ${esc(rel.build)}</span>` : ""}</div>
+      <p class="small muted" style="margin-top:0">A camera button that floats over Hack Ex 2 and hides when the game isn't open. Tap it on a target's main screen, Apps or wallet to update their profile here, or on your log or a visitor log to read it in (the log is only copied, never cleared in the game).</p>
+      <button class="btn primary block" id="snapDl" ${rel ? "" : "disabled"}>${rel ? "Download" : "No build uploaded yet"}</button>
+      <div class="hint">${rel ? `Uploaded ${fmtDateTime(rel.updated_at)}. ` : ""}On your Android phone: tap Download, open the file and tap Install. To update, download again and install over it.</div>
+    </div>
+    <div class="card">
+      <div class="card-h">Your key</div>
+      <p class="small muted" style="margin-top:0">Paste this into the app the first time you open it. Keep it to yourself: anything sent with it is saved under your name.</p>
+      <div class="row" style="gap:8px;align-items:center">
+        <code class="mono grow" id="snapKey" style="font-size:16px;letter-spacing:1px;overflow-wrap:anywhere">${esc(me.key)}</code>
+        <button class="btn" id="snapCopy">Copy</button>
+      </div>
+      <div class="hint">${me.last_used ? `Last used ${fmtDateTime(me.last_used)}.` : "Not used yet."}</div>
+      <button class="btn block" id="snapNew" style="margin-top:10px">Make a new key</button>
+    </div>
+    <div class="card">
+      <div class="card-h">Setting it up</div>
+      <ol class="small" style="margin:0;padding-left:20px;line-height:1.6">
+        <li>Install the app and open it. Paste your key and tap Save key.</li>
+        <li>Tap Open Accessibility settings, find Snapshot camera and turn it on.</li>
+        <li>Open Hack Ex 2. The camera appears over the game. Drag it wherever you like.</li>
+        <li>Open a target's main screen first, then their Apps or wallet. Tap the camera on each.</li>
+        <li>A check means it was saved; an X means it wasn't. Hold the camera to see why.</li>
+        <li>Logs you send are read in the next time you open OLC Database, just like pasting them.</li>
+      </ol>
+    </div>`;
+  $("#snapCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(me.key); toast("Key copied"); }
+    catch (e) { toast("Couldn't copy. Hold the key to select it.", true); }
+  };
+  $("#snapNew").onclick = async () => {
+    if (!(await confirmBox({ title: "Make a new key?", body: "Your old key stops working right away. Paste the new one into the app.", ok: "New key" }))) return;
+    const { error: e2 } = await sb.rpc("new_snapshot_key");
+    if (e2) return toast(errMsg(e2), true);
+    toast("New key made"); render();
+  };
+  if (rel) $("#snapDl").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btnBusy(btn, true, "…");
+    try {
+      const { data: r, error: e1 } = await sb.from("snapshot_release").select("build,path").eq("id", 1).maybeSingle();
+      if (e1 || !r) throw new Error(e1 ? errMsg(e1) : "No build uploaded yet");
+      const { data: link, error: e2 } = await sb.storage.from("snapshot").createSignedUrl(r.path, 600, { download: `Snapshot-${r.build}.apk` });
+      if (e2 || !link) throw new Error(e2 ? errMsg(e2) : "Couldn't make a download link");
+      location.href = link.signedUrl;
+    } catch (err) { toast(err.message || String(err), true); }
+    finally { btnBusy(btn, false); }
+  };
 }
 
 function pollCard(poll, votes) {
@@ -748,6 +822,8 @@ async function pageMod(main) {
     sb.from("activity_checks").select("*").order("starts_at", { ascending: false }).limit(1)
   ]);
   const people = profR.data || [];
+  const snapOn = new Set(isAdmin() ? ((await sb.rpc("snapshot_members_on")).data || []) : []);
+  people.forEach((p) => { p.snapshot = snapOn.has(p.id); });
   const pending = people.filter((p) => !p.approved);
   const members = people.filter((p) => p.approved);
   const poll = (pollR.data || [])[0];
@@ -777,7 +853,7 @@ async function pageMod(main) {
       <div class="card-h">Members<span class="r">${members.length}</span></div>
       <ul class="list">${members.map((p) => `
         <li><div class="grow"><div class="who">${esc(p.username)}${p.id === S.profile.id ? ` <span class="muted tiny">(you)</span>` : ""}</div>
-          <div class="tiny muted">Joined ${fmtDate(p.created_at)}${p.skip_checks ? ` · <span class="badge">skips checks</span>` : ""}${isAdmin() && (p.companion || p.role === "admin") ? ` · <span class="badge">companion</span>` : ""}${isAdmin() && p.iml && p.role !== "admin" ? ` · <span class="badge">IML</span>` : ""}</div></div>
+          <div class="tiny muted">Joined ${fmtDate(p.created_at)}${p.skip_checks ? ` · <span class="badge">skips checks</span>` : ""}${isAdmin() && (p.companion || p.role === "admin") ? ` · <span class="badge">companion</span>` : ""}${isAdmin() && p.iml && p.role !== "admin" ? ` · <span class="badge">IML</span>` : ""}${isAdmin() && p.snapshot && p.role !== "admin" ? ` · <span class="badge">Snapshot</span>` : ""}</div></div>
           <span class="badge ${p.role}">${p.role}</span>
           ${canManage(p) ? `<button class="icon-btn" data-manage="${p.id}" aria-label="Manage ${esc(p.username)}">${ICON.dots}</button>` : `<span style="width:44px"></span>`}
         </li>`).join("")}</ul>
@@ -915,6 +991,7 @@ async function pageMod(main) {
         <button class="sheet-btn" data-act="skip">${p.skip_checks ? "Include in activity checks &amp; polls" : "Skip activity checks &amp; polls"}</button>
         ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="comp">${p.companion ? "Turn off Companion access" : "Give Companion access"}</button>`}
         ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="iml">${p.iml ? "Turn off IP Master List" : "Give IP Master List access"}</button>`}
+        ${p.role === "admin" ? "" : `<button class="sheet-btn" data-act="snap">${p.snapshot ? "Turn off Snapshot" : "Give Snapshot access"}</button>`}
         ${p.companion || p.role === "admin" ? `<button class="sheet-btn" data-act="phone">Reset Companion phone${p.companion_device ? "" : " (none set yet)"}</button>` : ""}` : ""}
       <button class="sheet-btn danger" data-act="del">Delete account</button>
       <button class="btn block" data-act="close" style="margin-top:10px">Cancel</button>`,
@@ -955,6 +1032,16 @@ async function pageMod(main) {
           const { error } = await sb.rpc("set_companion", { p_id: p.id, p_on: on });
           if (error) return toast(errMsg(error), true);
           toast(on ? "Companion access on" : "Companion access off"); render();
+        });
+        $("[data-act=snap]", w) && ($("[data-act=snap]", w).onclick = async () => {
+          close();
+          const on = !p.snapshot;
+          if (!(await confirmBox({ title: on ? `Give ${p.username} Snapshot?` : `Turn off Snapshot for ${p.username}?`,
+            body: on ? "Snapshot appears in their menu with their key and the Android download."
+                     : "Their key stops working right away and Snapshot leaves their menu. What they already sent stays.", ok: "Confirm" }))) return;
+          const { error } = await sb.rpc("set_snapshot", { p_id: p.id, p_on: on });
+          if (error) return toast(errMsg(error), true);
+          toast(on ? "Snapshot on" : "Snapshot off"); render();
         });
         $("[data-act=iml]", w) && ($("[data-act=iml]", w).onclick = async () => {
           close();
@@ -1439,9 +1526,9 @@ async function processLogInbox() {
       const parts = [];
       if (mine.visits || mine.attacks) parts.push(`My log: ${mine.visits} visit${mine.visits === 1 ? "" : "s"} · +${Math.round(mine.stolen).toLocaleString("en-US")}`);
       if (vic.ips || vic.linked) parts.push(`Victim logs: ${vic.ips} IP${vic.ips === 1 ? "" : "s"}`);
-      toast(`From Companion: ${parts.join(" · ") || `${done} log${done === 1 ? "" : "s"} read in (nothing new)`}`);
+      toast(`Logs read in: ${parts.join(" · ") || `${done} log${done === 1 ? "" : "s"} read in (nothing new)`}`);
     }
-    if (failed) toast(`${failed} Companion log${failed === 1 ? "" : "s"} couldn't be read in. It'll try again next time.`, true);
+    if (failed) toast(`${failed} uploaded log${failed === 1 ? "" : "s"} couldn't be read in. It'll try again next time.`, true);
   } catch (e) {
   } finally { inboxBusy = false; }
 }
