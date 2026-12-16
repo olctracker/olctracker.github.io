@@ -648,7 +648,7 @@ PAGES.ip = async function pageTarget(main, ip) {
       </div>` : ""}
       <div class="who-box">
         <button class="who-row" data-edit-name><span class="k">Account</span><span class="v ${t?.account_name ? "" : "muted"}">${t?.account_name ? esc(t.account_name) : "Add name"}</span>${IC.chev}</button>
-        <button class="who-row" data-edit-crew><span class="k">Crew</span><span class="v ${t?.crew_name || t?.crew_tag ? "" : "muted"}">${t?.crew_name ? esc(t.crew_name) + (t.crew_tag ? ` <span class="mono muted">[${esc(t.crew_tag)}]</span>` : "") : t?.crew_tag ? `<span class="mono">[${esc(t.crew_tag)}]</span>` : "Add crew"}</span>${IC.chev}</button>
+        <button class="who-row" data-edit-tag><span class="k">Crew</span><span class="v mono ${t?.crew_tag ? "" : "muted"}">${t?.crew_tag ? esc(t.crew_tag) : "Add crew tag"}</span>${IC.chev}</button>
       </div>
       <div class="stats">
         <button class="stat" data-edit-level><div class="k">Player level</div><div class="v">${dash(t?.player_level)}</div></button>
@@ -672,9 +672,9 @@ PAGES.ip = async function pageTarget(main, ip) {
     </div>` : ""}
 
     ${t ? `<div class="card">
-      <details class="fold" data-more ${moreOpen ? "open" : ""}><summary>Crew tag &amp; reputation</summary>
+      <details class="fold" data-more ${moreOpen ? "open" : ""}><summary>Crew name &amp; reputation</summary>
         <div class="who-box" style="margin:12px 0 0">
-          <button class="who-row" data-edit-tag><span class="k">Tag</span><span class="v mono ${t.crew_tag ? "" : "muted"}">${t.crew_tag ? esc(t.crew_tag) : "Add crew tag"}</span>${IC.chev}</button>
+          <button class="who-row" data-edit-crew><span class="k">Crew name</span><span class="v ${t.crew_name ? "" : "muted"}">${t.crew_name ? esc(t.crew_name) : "Add crew name"}</span>${IC.chev}</button>
           <button class="who-row" data-edit-rep><span class="k">Rep</span><span class="v mono ${t.reputation != null ? "" : "muted"}">${t.reputation != null ? fmtRep(t.reputation) : "Add reputation"}</span>${IC.chev}</button>
         </div>
       </details>
@@ -754,7 +754,7 @@ PAGES.ip = async function pageTarget(main, ip) {
     catch (e) { toast(/column|schema/i.test(errMsg(e)) ? "Needs the latest database update (ask the Admin)" : errMsg(e), true); }
   };
   $("[data-edit-name]", main).onclick = () => editText("account_name", "Account name", "In-game account name");
-  $("[data-edit-crew]", main).onclick = () => editText("crew_name", "Crew name", "Crew they belong to");
+  $("[data-edit-crew]", main) && ($("[data-edit-crew]", main).onclick = () => editText("crew_name", "Crew name", "Crew they belong to"));
   $("[data-more]", main) && $("[data-more]", main).addEventListener("toggle", (e) => { try { sessionStorage.setItem("olc-ip-more", e.target.open ? "1" : "0"); } catch (x) {} });
   $("[data-edit-tag]", main) && ($("[data-edit-tag]", main).onclick = () => editText("crew_tag", "Crew tag", "Short tag, e.g. SS"));
   $("[data-edit-rep]", main) && ($("[data-edit-rep]", main).onclick = async () => {
