@@ -72,9 +72,9 @@ PAGES.farm = async function pageFarm(main) {
   const usable = () => filters.filter((f) => f.field && f.op && String(f.value).trim() !== "" && !isNaN(Number(f.value)));
 
   const filterRow = (f, i) => `<div class="row" style="gap:6px;margin-bottom:8px" data-f="${i}">
-      <select class="input" data-ff style="flex:1.4;min-width:0;padding-left:10px;padding-right:4px">${FIELDS().map((x) => `<option value="${x.key}" ${x.key === f.field ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-      <select class="input" data-fo style="flex:1.1;min-width:0;padding-left:10px;padding-right:4px">${OPS.map((o) => `<option value="${o.v}" ${o.v === f.op ? "selected" : ""}>${SHORT[o.v]} ${o.t}</option>`).join("")}</select>
-      <input class="input mono" data-fv inputmode="numeric" placeholder="#" value="${esc(String(f.value ?? ""))}" style="flex:.7;min-width:0;text-align:center">
+      <select class="input" data-ff style="flex:2;min-width:0;padding-left:10px;padding-right:4px">${FIELDS().map((x) => `<option value="${x.key}" ${x.key === f.field ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <select class="input mono" data-fo aria-label="Compare" style="flex:.6;min-width:0;padding-left:12px;padding-right:2px;font-size:18px">${OPS.map((o) => `<option value="${o.v}" ${o.v === f.op ? "selected" : ""} title="${o.t}">${SHORT[o.v]}</option>`).join("")}</select>
+      <input class="input mono" data-fv inputmode="numeric" placeholder="#" value="${esc(String(f.value ?? ""))}" style="flex:.8;min-width:0;text-align:center">
       <button class="icon-btn" data-fx aria-label="Remove filter" ${filters.length < 2 ? "disabled" : ""}>✕</button>
     </div>`;
 
