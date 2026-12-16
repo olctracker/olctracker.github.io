@@ -147,6 +147,7 @@ const ICON = {
   formulas: I('<path d="M5 4h14v16H5z"/><path d="M8 8h3M9.5 6.5v3M13 8h3M8 14l3 3M11 14l-3 3M13 15.5h3"/>'),
   trash: I('<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>'),
   reboot: I('<path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 102-8.1L4 10"/>'),
+  farm: I('<path d="M12 21V11"/><path d="M12 11c0-4 3-6 7-6 0 4-3 6-7 6z"/><path d="M12 14c0-3-2.5-5-6-5 0 3 2.5 5 6 5z"/><path d="M5 21h14"/>'),
   camera: I('<path d="M3.5 8h3.2l1.8-2.6h7l1.8 2.6h3.2v11h-17z"/><circle cx="12" cy="13.2" r="3.4"/>')
 };
 
@@ -172,6 +173,7 @@ const NAV = [
   { id: "leads", label: "Log Leads", icon: "leads" },
   { id: "pleads", label: "Process Leads", icon: "pleads" },
   { id: "reboot", label: "Last Reboot", icon: "reboot" },
+  { id: "farm", label: "Farming", icon: "farm" },
   { sec: "Crew" },
   { id: "contrib", label: "Contributions", icon: "contrib" },
   { id: "calc", label: "Calculator", icon: "calc" },
