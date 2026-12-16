@@ -648,7 +648,7 @@ PAGES.ip = async function pageTarget(main, ip) {
       </div>` : ""}
       <div class="who-box">
         <button class="who-row" data-edit-name><span class="k">Account</span><span class="v ${t?.account_name ? "" : "muted"}">${t?.account_name ? esc(t.account_name) : "Add name"}</span>${IC.chev}</button>
-        <button class="who-row" data-edit-crew><span class="k">Crew</span><span class="v ${t?.crew_name ? "" : "muted"}">${t?.crew_name ? esc(t.crew_name) : "Add crew"}</span>${IC.chev}</button>
+        <button class="who-row" data-edit-crew><span class="k">Crew</span><span class="v ${t?.crew_name || t?.crew_tag ? "" : "muted"}">${t?.crew_name ? esc(t.crew_name) + (t.crew_tag ? ` <span class="mono muted">[${esc(t.crew_tag)}]</span>` : "") : t?.crew_tag ? `<span class="mono">[${esc(t.crew_tag)}]</span>` : "Add crew"}</span>${IC.chev}</button>
       </div>
       <div class="stats">
         <button class="stat" data-edit-level><div class="k">Player level</div><div class="v">${dash(t?.player_level)}</div></button>
