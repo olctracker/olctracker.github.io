@@ -426,7 +426,7 @@ async function loadTargets() {
   const out = [];
   for (let from = 0; from < 20000; from += 1000) {
     const { data, error } = await sb.from("targets").select(cols).not("firewall", "is", null).eq("scrambled", false).eq("scanned_only", false)
-      .order("ip").range(from, from + 999);
+      .is("invalid_flagged_at", null).order("ip").range(from, from + 999);
     if (error) throw error;
     out.push(...(data || []));
     if (!data || data.length < 1000) break;
@@ -549,6 +549,14 @@ PAGES.leveling = async function pageLeveling(main) {
   targets = await G().dropCrew(targets, (t) => [t.ip]);
   await loadSoonDb().catch(() => { soonDb = null; });
   const done = soonDone();
+  // checked IPs that went invalid or scrambled come off the checklist
+  if (done.size) {
+    try {
+      const { data: gone } = await O().sb.from("targets").select("ip").in("ip", [...done])
+        .or("scrambled.eq.true,invalid_flagged_at.not.is.null");
+      (gone || []).forEach((r) => done.delete(r.ip));
+    } catch (e) {}
+  }
   const g = buildGuide(d, targets, done);
   const soonAll = soonIps(d, targets, 3, done);
   saveSoonDone(done, soonAll).catch(() => {});      // keeps Companion's copy of the list up to date
