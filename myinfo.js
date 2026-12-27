@@ -500,6 +500,36 @@ function soonIps(d, targets, rounds = 3, ready = new Set()) {
   return [...out].map(([ip, fw]) => ({ ip, fw })).sort((a, b) => a.fw - b.fw || a.ip.localeCompare(b.ip));
 }
 
+/* IPs to player LVL 50: follows the guide's pick for every app round after round (the safer
+   pick when the main one is over the Bypasser limit), adding up the XP of each level taken,
+   until the account would reach LVL 50. Returns { list, need, gain, state }:
+   state = "noLevel" (no LVL/XP in My Device), "done" (already 50+), "ok", or "short"
+   (the guide runs out of IPs before 50, usually Keygen). */
+function plvl50Ips(d, targets, ready = new Set()) {
+  const U = window.OLC_UPG;
+  if (d.player_level == null) return { list: [], state: "noLevel" };
+  if (d.player_level >= 50) return { list: [], state: "done" };
+  let need = -(d.player_xp || 0);
+  for (let L = d.player_level; L < 50; L++) need += U.charTarget(L);
+  const out = new Map();
+  let cur = { ...d }, gain = 0;
+  for (let round = 0; round < 300 && gain < need; round++) {
+    const g = buildGuide(cur, targets, ready);
+    if (!g.cards.length) break;
+    const next = { ...cur };
+    for (const c of g.cards) for (const r of c.rows) {
+      const use = r.safer ? { ip: r.safer.ip, fw: r.safer.fw, lvl: r.safer.lvl } : { ip: c.ip, fw: c.fw, lvl: r.lvl };
+      if (!out.has(use.ip)) out.set(use.ip, use.fw);
+      gain += U.softXp(r.p.key, use.lvl) || 0;
+      next[r.p.key] = use.lvl;                      // assume that pick was taken
+      if (gain >= need) break;
+    }
+    cur = next;
+  }
+  const list = [...out].map(([ip, fw]) => ({ ip, fw }));
+  return { list, need, gain, state: gain >= need ? "ok" : "short" };
+}
+
 /* "Already bypassed" check marks for the soon list, kept until the member resets them
    (their bypasses stay until they clear them in the game). Saved to the member's account
    (table guide_soon, with the soon list itself, so Companion's Type IP can use them) and
@@ -562,6 +592,8 @@ PAGES.leveling = async function pageLeveling(main) {
   saveSoonDone(done, soonAll).catch(() => {});      // keeps Companion's copy of the list up to date
   const soon = soonAll.filter((x) => !done.has(x.ip));
   const hidden = soonAll.length - soon.length;
+  const p50 = plvl50Ips(d, targets, done);
+  const p50Open = (() => { try { return sessionStorage.getItem("olc-p50-fold") === "1"; } catch (e) { return false; } })();
   // Checked IPs you no longer need to keep bypassed in the game: every app of yours has
   // reached that IP's level (apps it has no level for are ignored). Lowest firewall first.
   const byIp = new Map(targets.map((t) => [t.ip, t]));
@@ -620,6 +652,24 @@ PAGES.leveling = async function pageLeveling(main) {
           <button class="btn sm" data-soondone="${esc(x.ip)}" aria-label="Already bypassed">${IC.check}</button></div>`).join("")}</div>`
         : `<div class="empty">${hidden ? "All of them are checked off as bypassed." : "Nothing to plan yet."}</div>`}
       <div class="hint">Every IP the guide would pick for the next 3 levels of each app (up to Keygen ${d.keygen}), lowest firewall first. Bypass them ahead of time, then tap ✓ so they stop showing here.${hidden ? ` ${hidden} checked off.` : ""} Check marks stay until you reset them.</div>
+    </div>
+    <div class="card">
+      <details class="fold" data-p50fold ${p50Open ? "open" : ""}><summary>IPs to Plvl 50 (${p50.list.length})</summary>
+        <div style="margin-top:10px">
+        ${p50.list.length ? `<button class="btn block" data-copyp50 style="margin-bottom:10px">${IC.copy} Copy all ${p50.list.length}</button>
+          ${p50.list.map((x, i) => `<div class="row soon-row">
+          <span class="tiny mono muted" style="width:26px;flex:none">${i + 1}.</span>
+          <div class="fw-pill mono ${x.fw > g.limit ? "over" : ""}"><small>FW</small>${x.fw}</div>
+          <a class="grow mono ip-row" href="#/ip/${encodeURIComponent(x.ip)}">${esc(x.ip)}</a>
+          ${done.has(x.ip) ? `<span class="gain tiny" style="margin-right:6px">✓</span>` : ""}
+          <button class="icon-btn" data-copy="${esc(x.ip)}" aria-label="Copy IP">${IC.copy}</button></div>`).join("")}`
+          : `<div class="empty">${p50.state === "done" ? "You've reached LVL 50." : p50.state === "noLevel" ? `Add your player LVL and XP in <a href="#/device">My Device</a> to see this list.` : "No saved IPs fit your next levels yet."}</div>`}
+        <div class="hint">${p50.state === "short"
+          ? `Every IP the guide would pick, in order, up to Keygen ${d.keygen}. That's about ${Number(Math.round(p50.gain)).toLocaleString("en-US")} of the ${Number(p50.need).toLocaleString("en-US")} XP you need for LVL 50, so you'll need a higher Keygen to finish.`
+          : p50.state === "ok" ? `Every IP the guide would pick, in order, until you'd reach LVL 50 (${Number(p50.need).toLocaleString("en-US")} XP to go). Uses the safer pick whenever the main one is over your Bypasser limit. ✓ = checked off as bypassed.`
+          : "Empties once you reach LVL 50."}</div>
+        </div>
+      </details>
     </div>
     <div class="card">
       <details class="fold" data-finfold ${finOpen ? "open" : ""}><summary>Can be removed from your kept bypasses (${finished.length})</summary>
@@ -688,6 +738,14 @@ PAGES.leveling = async function pageLeveling(main) {
     (n) => `${n} IP${n === 1 ? "" : "s"} checked off`);
   wireMulti("fin", async (ips) => { const set = soonDone(); ips.forEach((ip) => set.delete(ip)); return saveSoonDone(set); },
     (n) => `${n} IP${n === 1 ? "" : "s"} unchecked`);
+  const p50Fold = $("[data-p50fold]", main);
+  if (p50Fold) p50Fold.addEventListener("toggle", (e) => { try { sessionStorage.setItem("olc-p50-fold", e.target.open ? "1" : "0"); } catch (x) {} });
+  const p50All = $("[data-copyp50]", main);
+  if (p50All) p50All.onclick = async () => {
+    const text = p50.list.map((x) => x.ip).join("\n");
+    try { await navigator.clipboard.writeText(text); toast(`Copied ${p50.list.length} IP${p50.list.length === 1 ? "" : "s"}`); }
+    catch (e) { copy(text); }
+  };
   const finFold = $("[data-finfold]", main);
   if (finFold) finFold.addEventListener("toggle", (e) => { try { sessionStorage.setItem("olc-fin-fold", e.target.open ? "1" : "0"); } catch (x) {} });
   $$("[data-finuncheck]", main).forEach((b) => (b.onclick = async () => {
