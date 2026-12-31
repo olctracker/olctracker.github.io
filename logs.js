@@ -33,6 +33,8 @@ function readLine(raw) {
   if ((r = /^Accessed device at (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "visit", ip: ipOrHidden(r[1]) };
   if ((r = /^Device accessed from (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "attacked", ip: ipOrHidden(r[1]) };
   if ((r = /^Bypassed firewall on (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "bypass", ip: ipOrHidden(r[1]) };
+  // "Cracked password on <IP>": a finished crack names the target, so it's a lead like a bypass
+  if ((r = /^Cracked password on (\S+?)\.{0,3}$/i.exec(text))) return { m, kind: "bypass", ip: ipOrHidden(r[1]) };
   if ((r = /^Stole ([\d,]+) Crypto from (\S+)$/i.exec(text))) return { m, kind: "stole", amount: num(r[1]), wallet: r[2] };
   if ((r = /^([\d,]+) Crypto transferred to (\S+)$/i.exec(text))) return { m, kind: "lost", amount: num(r[1]), wallet: r[2] };
   if (/^Cracking password on /i.test(text)) return { m, kind: "crack" };
