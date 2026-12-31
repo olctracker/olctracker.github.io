@@ -42,7 +42,9 @@ function readLine(raw) {
     const prog = G().PROGRAMS.find((x) => x.name.toLowerCase() === r[2].trim().toLowerCase());
     if (prog) return { m, kind: "download", app: prog.key, level: Number(r[1]), ip: ipOrHidden(r[3]) };
   }
-  return { m, kind: "other" };
+  // any other line: keep the first full IP it names so Victim Logs never drops one
+  const any = /(?:^|[^\d.])((?:\d{1,3}\.){3}\d{1,3})(?![\d.])/.exec(text);
+  return { m, kind: "other", ip: any ? any[1] : null };
 }
 
 /* ---------- reading a whole pasted log ----------
@@ -76,6 +78,12 @@ function parseMyLog(text, now = new Date()) {
     if (r.kind === "download") {
       // "Downloading LvN <program> from <IP>": that IP has the program at level N (newest line wins)
       if (G().isFullIp(r.ip)) dl.set(r.ip + "|" + r.app, { ip: r.ip, app: r.app, level: r.level, at: r.at });
+      bypasses.push({ ip: r.ip, at: r.at, hash: r.hash });   // the download's IP is a lead too
+      continue;
+    }
+    if (r.kind === "other") {
+      // unrecognised line that names an IP: a lead only (no visit, no crypto)
+      if (r.ip) bypasses.push({ ip: r.ip, at: r.at, hash: r.hash });
       continue;
     }
     if (r.kind === "bypass") {
