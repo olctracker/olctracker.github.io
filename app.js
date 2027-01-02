@@ -745,6 +745,11 @@ async function pageSettings(main) {
       <div class="hint">Your phone keeps the icon it had when you added the app.</div>
     </div>
 
+    <div class="card" id="discordCard">
+      <div class="card-h">Discord</div>
+      <div data-dc><div class="tiny muted">Loading…</div></div>
+    </div>
+
     <div class="card">
       <div class="card-h">Change PIN</div>
       <form id="pinForm">
@@ -794,6 +799,7 @@ async function pageSettings(main) {
     S.installPrompt = null;
     render();
   });
+  mountDiscord($("#discordCard [data-dc]"));
   $("#pinForm").onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target, err = $("#pinErr");
@@ -810,6 +816,40 @@ async function pageSettings(main) {
   };
   $("#logoutBtn").onclick = async () => {
     if (await confirmBox({ title: "Log out?", body: "You'll need your username and PIN to log back in.", ok: "Log out", danger: true })) logout();
+  };
+}
+
+/* Settings › Discord: link this account to Discord with a one-time code */
+async function mountDiscord(box) {
+  const { data: link, error } = await sb.rpc("discord_my_link");
+  if (!box.isConnected) return;
+  if (error) { box.innerHTML = `<div class="tiny muted">${esc(errMsg(error))}</div>`; return; }
+  if (link) {
+    box.innerHTML = `<div class="row"><div class="grow"><b>Linked to ${esc(link.name || "Discord")}</b>
+        <div class="tiny muted">Since ${fmtDate(link.linked_at)}</div></div>
+      <button class="btn sm ghost" data-unlink>Unlink</button></div>`;
+    $("[data-unlink]", box).onclick = async () => {
+      if (!(await confirmBox({ title: "Unlink Discord?", body: "The bot's commands stop working for you until you link again.", ok: "Unlink", danger: true }))) return;
+      const { error: e } = await sb.rpc("discord_unlink_me");
+      if (e) return toast(errMsg(e), true);
+      toast("Discord unlinked"); mountDiscord(box);
+    };
+    return;
+  }
+  box.innerHTML = `<div class="small" style="margin-bottom:10px">Link your account to use the bot's commands in Discord.</div>
+    <button class="btn block" data-code>Link Discord</button>`;
+  $("[data-code]", box).onclick = async (ev) => {
+    btnBusy(ev.currentTarget, true);
+    const { data: c, error: e } = await sb.rpc("discord_new_code");
+    if (!box.isConnected) return;
+    if (e) { btnBusy($("[data-code]", box), false); return toast(errMsg(e), true); }
+    box.innerHTML = `<div class="mono" style="font-size:30px;font-weight:700;letter-spacing:6px;text-align:center">${esc(c.code)}</div>
+      <div class="small" style="margin:8px 0 10px">In Discord, send <b>/link</b> and type this code in the box that opens. It works once, for 10 minutes. Don't share it.</div>
+      <button class="btn block ghost" data-check>I've entered it</button>`;
+    $("[data-check]", box).onclick = async () => {
+      const { data: now } = await sb.rpc("discord_my_link");
+      if (now) { toast("Discord linked"); mountDiscord(box); } else toast("Not linked yet", true);
+    };
   };
 }
 
